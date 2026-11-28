@@ -1,8 +1,11 @@
-Incar Drive 1.0.32 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.33 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Mises à jour, ou la proposition automatique.
 
 **Changements**
+- Cabine : nouvelle 2e page de suggestions (glisser vers la gauche ou toucher le 2e point) : prochaine prière avec le temps restant et « Mosquée la plus proche », météo du jour (min / max), « Aller à » (Maison et Travail du compte Maps, les 3 dernières destinations tapées ou dictées), « Autour de moi » (station, parking, mosquée, café), « Aujourd’hui » (km, trajets et temps de route, vers le carnet de bord) et le téléphone.
+
+Comprend aussi la 1.0.32 :
 - Cabine, de jour : la route de la vue conduite assistée est plus foncée, ses lignes blanches plus épaisses et le tapis de couleur plus franc, pour rester lisibles en plein soleil.
 - Logos des radios et pochettes affichés en entier dans un carré, jamais coupés, sur fond transparent (lecteur, mini-lecteur du dock et Récents, en Studio et Cabine).
 - Cabine : lecteur façon cockpit SU7 : grande pochette, titre et artiste, ligne de progression avec le temps écoulé et la durée (ou « ● EN DIRECT » et les horaires de l’émission pour la radio), et cinq touches : ♡ favori (quand l’appli le permet), précédent, lecture, suivant, liste (ouvre l’appli).

@@ -402,7 +402,7 @@ class HomeActivity : Activity() {
         if (carLogo.onResult(requestCode, resultCode, data)) return
         if (requestCode == REQUEST_VOICE) {
             val said = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
-            if (resultCode == RESULT_OK && !said.isNullOrEmpty() && !navigation.goTo(said)) navMissing()
+            if (resultCode == RESULT_OK && !said.isNullOrEmpty()) { if (navigation.goTo(said)) rememberDestination(said) else navMissing() }
             return
         }
         if (!widgets.onResult(requestCode, resultCode) && !mapWidget.onResult(requestCode, resultCode)) {
@@ -719,7 +719,7 @@ class HomeActivity : Activity() {
         val backdrop = skyBackdrop()
         val content = column().apply {
             addView(topBar(), LinearLayout.LayoutParams(-1, dp(if (cabin) 26 else if (studio) 30 else 54)))
-            pager = SwipePager(context) { page -> markDots(page); placeMapsFrame(); renderTurnIsland() }.apply {
+            pager = SwipePager(context) { page -> markDots(page); placeMapsFrame(); renderTurnIsland(); renderSuggestions() }.apply {
                 clipChildren = true
                 addPage(row().apply {
                     gravity = Gravity.FILL
@@ -753,8 +753,8 @@ class HomeActivity : Activity() {
                         addView(map(), LinearLayout.LayoutParams(0, -1, 1.05f))
                     }
                 })
-                // Second page: the connected phone and the driver's Android widgets.
-                addPage(row().apply {
+                // Second page: the connected phone and the driver's Android widgets; in the Cabine, suggestion cards.
+                if (cabin) addPage(cabinSuggestions()) else addPage(row().apply {
                     gravity = Gravity.FILL
                     addView(phone.view(), LinearLayout.LayoutParams(0, -1, 1f))
                     if (mapOnHome()) addView(favoritesCard(), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(10) })
@@ -1798,7 +1798,7 @@ class HomeActivity : Activity() {
             .setPositiveButton("Y aller") { _, _ ->
                 val target = field.text.toString().trim()
                 if (target.isEmpty()) { if (!navigation.open()) navMissing() }
-                else if (!navigation.goTo(target)) navMissing()
+                else if (!navigation.goTo(target)) navMissing() else rememberDestination(target)
             }
             .setNeutralButton("Chercher dans ${navigation.app().label}") { _, _ -> if (!navigation.open()) navMissing() }
             .setNegativeButton("Annuler", null)
@@ -2775,6 +2775,172 @@ class HomeActivity : Activity() {
         runCatching { startActivityForResult(intent, REQUEST_VOICE) }.onFailure { askDestination() }
     }
 
+    // ——— Cabine, second page: suggestions ———
+
+    private var suggestPrayer: TextView? = null
+    private var suggestPrayerTime: TextView? = null
+    private var suggestPrayerIn: TextView? = null
+    private var suggestWeatherIcon: WeatherIcon? = null
+    private var suggestWeather: TextView? = null
+    private var suggestWeatherDetail: TextView? = null
+    private var suggestToday: TextView? = null
+    private var suggestTodayDetail: TextView? = null
+    private var suggestPlaces: LinearLayout? = null
+
+    /** The last destinations typed or said here, newest first, for the « Aller à » card. */
+    private fun recentDestinations(): List<String> =
+        prefs.getString(RECENT_DESTINATIONS, null).orEmpty().split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun rememberDestination(target: String) {
+        val list = (listOf(target.trim()) + recentDestinations().filterNot { it.equals(target.trim(), ignoreCase = true) }).take(3)
+        prefs.edit().putString(RECENT_DESTINATIONS, list.joinToString("\n")).apply()
+        renderSuggestions()
+    }
+
+    /**
+     * The Cabine's second page, like the suggestion cards of the reference cabin: the next prayer and the weather on
+     * the left, where to go in the middle (home, work, the last destinations, places around), and today's driving with
+     * the connected phone on the right.
+     */
+    private fun cabinSuggestions() = row().apply {
+        gravity = Gravity.FILL
+        fun card(content: LinearLayout.() -> Unit) = column().apply {
+            background = pressable(glass())
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            content()
+        }
+        addView(column().apply {
+            addView(card {
+                addView(caps("Prochaine prière", muted))
+                addView(row().apply {
+                    gravity = Gravity.BOTTOM
+                    suggestPrayer = label("Salat", 24, text, 800)
+                    addView(suggestPrayer)
+                    suggestPrayerTime = label("", 15, muted, 700)
+                    addView(suggestPrayerTime, wrap().apply { marginStart = dp(8); bottomMargin = dp(3) })
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+                suggestPrayerIn = label("", 13, prayerColor, 700)
+                addView(suggestPrayerIn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+                addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(label("Mosquée la plus proche  ›", 12, studioBlue, 700))
+                contentDescription = "Chercher une mosquée proche"
+                setOnClickListener { if (!navigation.search(QuickSearch.MOSQUE.query)) navMissing() }
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(card {
+                addView(caps("Météo · ${info.city.value.label}", muted))
+                addView(row().apply {
+                    suggestWeatherIcon = WeatherIcon(context, weatherColor)
+                    addView(suggestWeatherIcon, LinearLayout.LayoutParams(dp(34), dp(34)))
+                    suggestWeather = label("—", 26, text, 800)
+                    addView(suggestWeather, wrap().apply { marginStart = dp(8) })
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+                suggestWeatherDetail = label("", 12, muted, 600).apply { maxLines = 2 }
+                addView(suggestWeatherDetail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+            }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(6) })
+        }, LinearLayout.LayoutParams(0, -1, 1f))
+        addView(card {
+            addView(caps("Aller à", muted))
+            suggestPlaces = column()
+            addView(suggestPlaces, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(4) })
+            addView(caps("Autour de moi", muted), wrap().apply { topMargin = dp(6) })
+            QuickSearch.entries.chunked(2).forEach { pair ->
+                addView(row().apply {
+                    pair.forEachIndexed { i, search ->
+                        addView(row().apply {
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(dp(8), 0, dp(6), 0)
+                            background = pressable(shelf(), 14)
+                            addView(ImageView(context).apply {
+                                setImageResource(search.icon)
+                                imageTintList = ColorStateList.valueOf(studioBlue)
+                            }, LinearLayout.LayoutParams(dp(16), dp(16)))
+                            addView(label(search.label, 12, text, 700), wrap().apply { marginStart = dp(6) })
+                            contentDescription = search.label
+                            setOnClickListener { if (!navigation.search(search.query)) navMissing() }
+                        }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { if (i == 0) marginEnd = dp(6) })
+                    }
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+            }
+        }, LinearLayout.LayoutParams(0, -1, 1.1f).apply { marginStart = dp(5); marginEnd = dp(5) })
+        addView(column().apply {
+            addView(card {
+                addView(caps("Aujourd’hui", muted))
+                suggestToday = label("0 km", 24, text, 800)
+                addView(suggestToday, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+                suggestTodayDetail = label("", 12, muted, 600)
+                addView(suggestTodayDetail)
+                addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(label("Carnet de bord  ›", 12, studioBlue, 700))
+                contentDescription = "Ouvrir le carnet de bord"
+                setOnClickListener { showTripLog() }
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(phone.view(), LinearLayout.LayoutParams(-1, 0, 1.25f).apply { topMargin = dp(6) })
+        }, LinearLayout.LayoutParams(0, -1, 1f))
+        post { renderSuggestions() }
+    }
+
+    /** Fills the suggestion cards: prayer, weather, where to go, today's driving. Called each minute and on news. */
+    private fun renderSuggestions() {
+        val prayerView = suggestPrayer ?: return
+        val next = runCatching {
+            val now = LocalDateTime.now()
+            val city = info.city.value
+            val today = now.toLocalDate()
+            RadioLocalInfo.prayerStatus(now, info.prayerTimes(city, today.minusDays(1)), info.prayerTimes(city, today),
+                info.prayerTimes(city, today.plusDays(1))).next
+        }.getOrNull()
+        prayerView.text = next?.prayer?.label ?: "Salat"
+        suggestPrayerTime?.text = next?.dateTime?.toLocalTime()?.toString().orEmpty()
+        suggestPrayerIn?.text = next?.let {
+            val minutes = Duration.between(LocalDateTime.now(), it.dateTime).toMinutes()
+            when {
+                minutes <= 0 -> "maintenant"
+                minutes < 60 -> "dans $minutes min"
+                else -> "dans ${minutes / 60} h ${(minutes % 60).toString().padStart(2, '0')}"
+            }
+        }.orEmpty()
+        val weather = info.weather.value
+        suggestWeatherIcon?.bind(weather)
+        suggestWeather?.text = weather?.let { "${it.degrees}°" } ?: "—"
+        suggestWeatherDetail?.text = weather?.let { w ->
+            listOfNotNull(w.condition.label, if (w.low != null && w.high != null) "${w.low}° / ${w.high}°" else null).joinToString(" · ")
+        } ?: "Météo pas encore reçue"
+        val (today, _, _) = tripLog.totals(trip.trip, System.currentTimeMillis())
+        suggestToday?.text = String.format(Locale.FRANCE, "%.1f km", today.meters / 1000.0)
+        val minutes = today.movingMs / 60_000
+        suggestTodayDetail?.text = if (today.trips == 0 && today.meters < 1) "Pas encore roulé aujourd’hui"
+            else "${today.trips} trajet${if (today.trips > 1) "s" else ""} · ${minutes / 60} h ${(minutes % 60).toString().padStart(2, '0')} de route"
+        suggestPlaces?.let { list ->
+            list.removeAllViews()
+            fun place(icon: Int, title: String, detail: String, action: () -> Unit) = row().apply {
+                gravity = Gravity.CENTER_VERTICAL
+                background = pressable(null, 10)
+                setPadding(0, dp(5), 0, dp(5))
+                addView(FrameLayout(context).apply {
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(tint(studioBlue, if (night) 0x33 else 0x1F)) }
+                    addView(ImageView(context).apply {
+                        setImageResource(icon)
+                        imageTintList = ColorStateList.valueOf(studioBlue)
+                    }, FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER))
+                }, LinearLayout.LayoutParams(dp(28), dp(28)))
+                addView(column().apply {
+                    addView(label(title, 13, text, 700).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                    addView(label(detail, 10, muted).apply { maxLines = 1 })
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(9) })
+                contentDescription = "Aller à $title"
+                setOnClickListener { action() }
+            }
+            Place.entries.forEach { p ->
+                list.addView(place(p.icon, p.label, "Enregistré dans ${navigation.app().label}") { goToSaved(p) })
+            }
+            recentDestinations().forEach { target ->
+                list.addView(place(R.drawable.ic_home_location, target, "Récemment") {
+                    if (navigation.goTo(target)) rememberDestination(target) else navMissing()
+                })
+            }
+        }
+    }
+
     /** Called every minute and on new weather: the sun moves, so the sky follows it. */
     private fun renderSky() {
         if (studio) return
@@ -2787,6 +2953,7 @@ class HomeActivity : Activity() {
         weatherIcon.bind(weather)
         weatherText.text = weather?.let { "${it.degrees}°" } ?: "—"
         weatherDetail.text = weather?.condition?.label ?: info.city.value.label
+        renderSuggestions()
     }
 
     private fun renderPrayer() {
@@ -2812,6 +2979,7 @@ class HomeActivity : Activity() {
         }.orEmpty()
         if (next == null) islandPrayer = null
         renderIsland()
+        renderSuggestions()
     }
 
     private fun renderSpeed() {
@@ -4071,6 +4239,7 @@ class HomeActivity : Activity() {
         const val CABIN_BACK = "cabin_back"
         const val INVERT_TURNS = "invert_turns"
         const val CABIN_DARK = "cabin_dark"
+        const val RECENT_DESTINATIONS = "recent_destinations"
         const val REQUEST_VOICE = 4711
         const val SOFT = "soft"
         const val WALLPAPER = "wallpaper"
