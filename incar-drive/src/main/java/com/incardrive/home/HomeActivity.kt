@@ -20,6 +20,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -1136,7 +1137,7 @@ class HomeActivity : Activity() {
                         intArrayOf(0xFF3E5FA8.toInt(), 0xFF22345E.toInt()))
                     mediaInitial = label("♪", 18, 0x99FFFFFF.toInt(), 700).apply { gravity = Gravity.CENTER }
                     addView(mediaInitial, FrameLayout.LayoutParams(-1, -1))
-                    mediaArt = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+                    mediaArt = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
                     addView(mediaArt, FrameLayout.LayoutParams(-1, -1))
                     contentDescription = "En lecture"
                     setOnClickListener { openMediaSource() }
@@ -1229,7 +1230,8 @@ class HomeActivity : Activity() {
                         background = shelf()
                         val cover = item?.let(recent::cover)
                         if (cover != null) addView(ImageView(context).apply {
-                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            setBackgroundColor(edgeColor(cover))
                             setImageBitmap(cover)
                         }, FrameLayout.LayoutParams(-1, -1))
                         else addView(label("♪", 18, tint(muted, 0x99), 700).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
@@ -1246,6 +1248,14 @@ class HomeActivity : Activity() {
             }, LinearLayout.LayoutParams(-1, 0, 1f).apply { if (line > 0) topMargin = dp(8) })
         }
     }
+
+    /** The colour along a picture's edge (its four corners), to fill around it when shown whole. */
+    private fun edgeColor(bitmap: android.graphics.Bitmap): Int = runCatching {
+        val w = bitmap.width - 1
+        val h = bitmap.height - 1
+        val corners = listOf(bitmap.getPixel(1, 1), bitmap.getPixel(w - 1, 1), bitmap.getPixel(1, h - 1), bitmap.getPixel(w - 1, h - 1))
+        Color.rgb(corners.sumOf { Color.red(it) } / 4, corners.sumOf { Color.green(it) } / 4, corners.sumOf { Color.blue(it) } / 4)
+    }.getOrDefault(Color.TRANSPARENT)
 
     /** The media card takes the colour of what plays, fading from the old one. */
     private fun washWith(color: Int) {
@@ -2005,7 +2015,7 @@ class HomeActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             background = pressable(null, 12)
             dockArt = ImageView(context).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
+                scaleType = ImageView.ScaleType.FIT_CENTER
                 roundedClip(this, 8)
                 setImageResource(R.drawable.ic_home_play)
                 imageTintList = ColorStateList.valueOf(muted)
@@ -2110,7 +2120,7 @@ class HomeActivity : Activity() {
             background = pressable(GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(if (night) 0xFF1C2028.toInt() else Color.WHITE) }, 18)
             setPadding(dp(3), 0, dp(4), 0)
             dockArt = ImageView(context).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
+                scaleType = ImageView.ScaleType.FIT_CENTER
                 roundedClip(this, 8)
                 setImageResource(R.drawable.ic_home_play)
                 imageTintList = ColorStateList.valueOf(muted)
@@ -2190,7 +2200,7 @@ class HomeActivity : Activity() {
                     elevation = dp(4).toFloat()
                     mediaInitial = label("♪", 34, 0x99FFFFFF.toInt(), 700).apply { gravity = Gravity.CENTER }
                     addView(mediaInitial, FrameLayout.LayoutParams(-1, -1))
-                    mediaArt = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+                    mediaArt = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
                     addView(mediaArt, FrameLayout.LayoutParams(-1, -1))
                     contentDescription = "En lecture"
                     setOnClickListener { openMediaSource() }
@@ -2867,6 +2877,8 @@ class HomeActivity : Activity() {
         }
         val art = state.artwork.takeIf { hasMedia }
         mediaArt.setImageBitmap(art)
+        // The whole cover or station logo, never cut: the space around it takes the colour of its own edge.
+        mediaArt.setBackgroundColor(art?.takeIf { studio }?.let(::edgeColor) ?: Color.TRANSPARENT)
         mediaArt.visibility = if (art != null) View.VISIBLE else View.INVISIBLE
         mediaInitial.text = state.title?.trim()?.take(1)?.takeIf { hasMedia } ?: "♪"
         // The radio card always glows in the station's colour, like the radio's player.
@@ -2881,7 +2893,9 @@ class HomeActivity : Activity() {
                 dockArt.imageTintList = null
                 dockArt.setPadding(0, 0, 0, 0)
                 dockArt.setImageBitmap(art)
+                dockArt.background = ColorDrawable(edgeColor(art))
             } else {
+                dockArt.background = shelf()
                 dockArt.setImageResource(R.drawable.ic_home_play)
                 dockArt.imageTintList = ColorStateList.valueOf(muted)
                 dockArt.setPadding(dp(8), dp(8), dp(8), dp(8))

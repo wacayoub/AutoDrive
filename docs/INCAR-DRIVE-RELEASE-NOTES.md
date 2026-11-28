@@ -4,6 +4,7 @@ Incar Drive 1.0.32 — écran d’accueil pour l’Incarlink (Android 11 à 13, 
 
 **Changements**
 - Cabine, de jour : la route de la vue conduite assistée est plus foncée, ses lignes blanches plus épaisses et le tapis de couleur plus franc, pour rester lisibles en plein soleil.
+- Logos des radios et pochettes affichés en entier, jamais coupés : l’espace autour prend la couleur du bord du logo (lecteur, mini-lecteur du dock et Récents, en Studio et Cabine).
 
 Comprend aussi la 1.0.31 :
 - Cabine : la carte de gauche devient un écran de conduite assistée : la voiture vue de derrière dans la voie du milieu, trois voies en perspective, un tapis de lumière devant la voiture (bleu, ou vert, orange et rouge selon le trafic), des marquages qui défilent à la vraie vitesse et une route qui se courbe dans les virages (direction GPS, gyroscope du boîtier s’il en a un) ou avant un virage du guidage. La flèche du virage, la limitation, le radar et des repères 50 m / 100 m sont posés sur la route. La vue des rues vue de dessus est retirée.
