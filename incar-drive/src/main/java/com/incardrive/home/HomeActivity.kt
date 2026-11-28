@@ -530,6 +530,7 @@ class HomeActivity : Activity() {
 
     override fun onPause() {
         stopTurnSensor()
+        handler.removeCallbacks(cabinTick)
         homeInFront = false
         tellRadio(visible = false)
         super.onPause()
@@ -2239,16 +2240,75 @@ class HomeActivity : Activity() {
                     contentDescription = description
                     setOnClickListener { action() }
                 }
-                addView(button(R.drawable.ic_home_previous, "Précédent", 9) { media.command(PlaybackState.ACTION_SKIP_TO_PREVIOUS) },
-                    LinearLayout.LayoutParams(dp(38), dp(38)))
+                // Like the reference cabin's player: the heart, previous, play, next, and the list (the app itself).
+                fun slot(view: View, size: Int) = FrameLayout(context).apply {
+                    addView(view, FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER))
+                }
+                cabinHeart = button(R.drawable.ic_home_heart, "Ajouter aux favoris", 10) {
+                    media.snapshot().favorites.firstOrNull()?.let { (action, _) ->
+                        if (media.favorite(action)) Toast.makeText(context, "Ajouté aux favoris", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                addView(slot(cabinHeart, 36), LinearLayout.LayoutParams(0, -1, 1f))
+                addView(slot(button(R.drawable.ic_home_previous, "Précédent", 9) { media.command(PlaybackState.ACTION_SKIP_TO_PREVIOUS) }, 38),
+                    LinearLayout.LayoutParams(0, -1, 1f))
                 playButton = button(R.drawable.ic_home_play, "Lecture", 6) {
                     media.command(PlaybackState.ACTION_PLAY_PAUSE).takeIf { it } ?: media.command(PlaybackState.ACTION_PLAY)
                 }
-                addView(playButton, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(26); marginEnd = dp(26) })
-                addView(button(R.drawable.ic_home_next, "Suivant", 9) { media.command(PlaybackState.ACTION_SKIP_TO_NEXT) },
-                    LinearLayout.LayoutParams(dp(38), dp(38)))
+                addView(slot(playButton, 44), LinearLayout.LayoutParams(0, -1, 1.2f))
+                addView(slot(button(R.drawable.ic_home_next, "Suivant", 9) { media.command(PlaybackState.ACTION_SKIP_TO_NEXT) }, 38),
+                    LinearLayout.LayoutParams(0, -1, 1f))
+                addView(slot(button(R.drawable.ic_home_list, "Ouvrir la liste de l’appli", 10) { openMediaSource() }, 36),
+                    LinearLayout.LayoutParams(0, -1, 1f))
             }
+            // The progress line with the times; for a live radio, « En direct » and the programme's hours.
+            addView(column().apply {
+                cabinTrack = MediaTrack(context, tint(text, if (night) 0x33 else 0x1F), studioBlue)
+                addView(cabinTrack, LinearLayout.LayoutParams(-1, dp(4)))
+                addView(row().apply {
+                    cabinElapsed = label("", 10, muted, 600)
+                    addView(cabinElapsed, LinearLayout.LayoutParams(0, -2, 1f))
+                    cabinTotal = label("", 10, muted, 600)
+                    addView(cabinTotal, wrap())
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); marginStart = dp(2); marginEnd = dp(2) })
             addView(mediaControls, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(2) })
+        }
+    }
+
+    private lateinit var cabinTrack: MediaTrack
+    private lateinit var cabinElapsed: TextView
+    private lateinit var cabinTotal: TextView
+    private lateinit var cabinHeart: ImageButton
+
+    /** The Cabine player's progress, heart and times; ticks every second while a track with a length plays. */
+    private val cabinTick = Runnable { renderCabinProgress(media.snapshot()) }
+
+    private fun renderCabinProgress(state: MediaState) {
+        if (!cabin || !::cabinTrack.isInitialized) return
+        handler.removeCallbacks(cabinTick)
+        val hasMedia = state.source != null && (state.title != null || state.playing)
+        cabinHeart.visibility = if (hasMedia && state.favorites.isNotEmpty()) View.VISIBLE else View.INVISIBLE
+        when {
+            !hasMedia -> {
+                cabinTrack.fraction = 0f
+                cabinElapsed.text = ""
+                cabinTotal.text = ""
+            }
+            state.durationMs > 0 && state.positionMs >= 0 -> {
+                cabinTrack.fraction = state.positionMs.toFloat() / state.durationMs
+                cabinElapsed.setTextColor(muted)
+                cabinElapsed.text = MediaTrack.time(state.positionMs)
+                cabinTotal.text = MediaTrack.time(state.durationMs)
+                if (state.playing) handler.postDelayed(cabinTick, 1000L - state.positionMs % 1000L)
+            }
+            else -> {
+                // A live stream: the line full, « En direct » in red, the programme's hours when the radio gives them.
+                cabinTrack.fraction = if (state.playing) 1f else 0f
+                cabinElapsed.setTextColor(0xFFE5262E.toInt())
+                cabinElapsed.text = if (state.playing) "● EN DIRECT" else "EN DIRECT"
+                cabinTotal.text = state.programmeHours.orEmpty()
+            }
         }
     }
 
@@ -2922,6 +2982,14 @@ class HomeActivity : Activity() {
             val title = state.title
             val artwork = state.artwork
             if (hasMedia && source != null && title != null && artwork != null && recent.add(source, title, artwork)) renderRecent()
+            // Cabine: while something plays, the list key opens its app; the line under the title stays for the radio's
+            // programme or nothing.
+            if (cabin && hasMedia) {
+                val programme = state.programme?.takeIf { it != state.title && it != state.subtitle }
+                mediaAction.visibility = if (programme != null) View.VISIBLE else View.GONE
+                mediaAction.text = programme.orEmpty()
+            }
+            renderCabinProgress(state)
         }
         val art = state.artwork.takeIf { hasMedia }
         mediaArt.setImageBitmap(art)
