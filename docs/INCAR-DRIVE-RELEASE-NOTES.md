@@ -7,6 +7,10 @@ Incar Drive 1.0.32 — écran d’accueil pour l’Incarlink (Android 11 à 13, 
 - Logos des radios et pochettes affichés en entier dans un carré, jamais coupés, sur fond transparent (lecteur, mini-lecteur du dock et Récents, en Studio et Cabine).
 - Cabine : lecteur façon cockpit SU7 : grande pochette, titre et artiste, ligne de progression avec le temps écoulé et la durée (ou « ● EN DIRECT » et les horaires de l’émission pour la radio), et cinq touches : ♡ favori (quand l’appli le permet), précédent, lecture, suivant, liste (ouvre l’appli).
 - Cabine : la carte média devient l’accueil musique du cockpit SU7 : tuile « Radio & Coran », tuile « Reprendre », grande tuile violette « En lecture » avec lecture/pause, « Dernières radios » en grille 3 × 2 avec leur nom (un appui relance cette station précise, une seule case par station) et un mini-lecteur en bas. Un appui sur la tuile violette ou le mini-lecteur ouvre le grand lecteur ; sa touche ☰ revient à l’accueil.
+- Cabine : la vitesse passe dans la barre du haut, en haut à gauche (rouge au-dessus de la limite), comme sur le SU7 ; la carte de gauche ne montre plus que la route, avec le panneau de limitation en haut à gauche.
+- Cabine : onglets « Accueil · Lecteur · Applis » dans la carte musique ; « Applis » liste les applis de musique et radio du boîtier (un appui relance la dernière écoute).
+- Cabine : ligne de progression sous le mini-lecteur du dock.
+- Réglage « Cabine toujours sombre (comme le SU7) » : écran sombre et cartes bleu nuit même de jour.
 - Cabine : par fort soleil (soleil haut et ciel dégagé), la route de gauche fonce encore et ses lignes s’épaississent.
 - Cabine : boutons « Maison » et « Travail » sous la barre de recherche de la carte (appui long pour changer l’adresse).
 - Cabine : le micro de la barre de recherche lance la dictée Android ; la destination dite part dans Maps ou Waze. Sans dictée sur le boîtier, la saisie au clavier s’ouvre.

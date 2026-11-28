@@ -550,7 +550,7 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         // leaving the left for the instruction and more of the card for the road.
         val size = when {
             // Studio: a modest figure at the top, the card left open for the route line and the car.
-            flat && vehicle -> min(h * .12f, w * .16f)
+            flat && vehicle -> h * .03f
             flat -> min(h * .1f, w * .13f)
             guiding -> min(h * .2f, w * .22f)
             else -> min(h * .27f, w * .3f)
@@ -725,19 +725,8 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         valueEdge.strokeWidth = size * .09f
         valueEdge.color = if (dark || over) 0x8C0B1018.toInt() else 0x99FFFFFF.toInt()
         if (!flat) canvas.drawText(figure, speedX, baseline, valueEdge)
-        if (vehicle && flat && !guiding) {
-            // Cabine: the figure in the upper left with its unit beside it.
-            val align = valuePaint.textAlign
-            val left = 16 * density
-            valuePaint.textAlign = Paint.Align.LEFT
-            canvas.drawText(figure, left, baseline, valuePaint)
-            val unitAlign = unitPaint.textAlign
-            unitPaint.textAlign = Paint.Align.LEFT
-            unitPaint.textSize = 11 * density
-            canvas.drawText("km/h", left + valuePaint.measureText(figure) + 5 * density, baseline, unitPaint)
-            unitPaint.textAlign = unitAlign
-            valuePaint.textAlign = align
-        } else canvas.drawText(figure, speedX, baseline, valuePaint)
+        // Cabine: the speed lives in the top bar, as in the reference cabin; the card is the road alone.
+        if (!(vehicle && flat)) canvas.drawText(figure, speedX, baseline, valuePaint)
         if (flat && vehicle && !guiding) drawStopped(canvas, baseline)
         if (flat) { if (guiding) drawPill(canvas, turn, arriving) } else if (!guiding) {
             unitPaint.textSize = 10 * density
@@ -746,7 +735,7 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         // Cabine: under the speed (and « À l'arrêt »), off the road.
         traffic?.let { drawTraffic(canvas, it, w, when {
             guiding -> 54 * density
-            vehicle && flat -> baseline + 24 * density
+            vehicle && flat -> 50 * density
             else -> horizon + 8 * density
         }, !guiding && !(vehicle && flat)) }
         if (footer > 0f) canvas.restore()
@@ -1541,7 +1530,7 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         textPaint.textSize = 11 * density
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.color = ColorUtils.setAlphaComponent(ink, (0x99 * fade).toInt())
-        canvas.drawText(if (minutes >= 1) "À l’arrêt · $minutes min" else "À l’arrêt", 16 * density, baseline + 16 * density, textPaint)
+        canvas.drawText(if (minutes >= 1) "À l’arrêt · $minutes min" else "À l’arrêt", 52 * density, 30 * density, textPaint)
     }
 
     /**

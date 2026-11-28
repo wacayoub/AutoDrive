@@ -30,6 +30,10 @@
     <uses-feature android:name="android.software.app_widgets" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <queries>
+        <!-- Media apps (music, radio, podcasts), for the Cabine's « Applis » tab. -->
+        <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
         <!-- Every app with a launcher icon, for the app grid and the favourites. -->
         <intent>
             <action android:name="android.intent.action.MAIN" />

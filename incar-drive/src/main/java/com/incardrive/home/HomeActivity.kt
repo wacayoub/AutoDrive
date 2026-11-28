@@ -244,7 +244,10 @@ class HomeActivity : Activity() {
     override fun attachBaseContext(newBase: Context) {
         val saved = newBase.getSharedPreferences(PREFS, MODE_PRIVATE)
         val appearance = Appearance.restore(saved)
-        val night = appearance.night ?: if (if (appearance == Appearance.SUN) sunNight(saved) else systemNight(newBase) ?: false)
+        // Cabine « toujours sombre », like the reference cabin's black screen, whatever the theme says.
+        val alwaysDark = saved.getString(LOOK, null) == CABIN && saved.getBoolean(CABIN_DARK, false)
+        val night = if (alwaysDark) Configuration.UI_MODE_NIGHT_YES
+            else appearance.night ?: if (if (appearance == Appearance.SUN) sunNight(saved) else systemNight(newBase) ?: false)
             Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
         val type = newBase.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
         super.attachBaseContext(newBase.createConfigurationContext(Configuration().apply { uiMode = type or night }))
@@ -594,6 +597,7 @@ class HomeActivity : Activity() {
      */
     private fun followSystemTheme() {
         val appearance = Appearance.restore(prefs)
+        if (cabin && prefs.getBoolean(CABIN_DARK, false)) return
         if ((appearance != Appearance.SYSTEM && appearance != Appearance.SUN) || shownPage != Page.HOME || isFinishing || isDestroyed) return
         val wanted = (if (appearance == Appearance.SUN) sunNight(prefs) else systemNight(applicationContext)) ?: return
         if (wanted != night) recreate()
@@ -670,7 +674,7 @@ class HomeActivity : Activity() {
             // Studio: opaque, rounder, no edge by day; the shadow comes from the card's elevation.
             cornerRadius = dp(if (radius >= 16) (if (cabin) radius + 2 else radius + 8) else radius + 2).toFloat()
             // Cabine: a little of the backdrop shows through, like frosted glass.
-            setColor(if (cabin) (if (night) 0xD91B2029.toInt() else 0xE0FFFFFF.toInt()) else studioCard)
+            setColor(if (cabin) (if (night) 0xE6161D2B.toInt() else 0xE0FFFFFF.toInt()) else studioCard)
             if (night) setStroke(dp(1), 0x14FFFFFF)
             return@apply
         }
@@ -989,6 +993,13 @@ class HomeActivity : Activity() {
      */
     private fun studioTopBar() = row().apply {
         greeting = caps("", muted).apply { setOnClickListener { askDriver() } }
+        if (cabin) {
+            // Cabine: the speed alone in the upper left corner, like the reference cabin; the greeting steps aside.
+            topSpeed = label("—", 17, text, 800)
+            addView(topSpeed, wrap().apply { marginStart = dp(8) })
+            addView(label("km/h", 10, muted, 600), wrap().apply { marginStart = dp(4); topMargin = dp(3) })
+            greeting.visibility = View.GONE
+        }
         addView(greeting, wrap().apply { marginStart = dp(6) })
         addView(islandHolder(), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(8); marginEnd = dp(8) })
         addView(homeBadgeView().apply { textSize = 11f }, LinearLayout.LayoutParams(-2, dp(26)).apply { marginEnd = dp(10) })
@@ -1349,7 +1360,9 @@ class HomeActivity : Activity() {
         }, FrameLayout.LayoutParams(dp(90), -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(12), dp(10), 0, 0) })
         limitSign = LimitSign(context).apply { limit = activeLimit() }
         addView(limitSign,
-            FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(8), dp(10), 0) })
+            // Cabine: in the upper left, where the reference cabin shows its round signs.
+            FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP or if (cabin) Gravity.START else Gravity.END)
+                .apply { setMargins(dp(10), dp(8), dp(10), 0) })
         cameraBadge = label("", 12, Color.WHITE, 700).apply {
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(2), dp(8), dp(2))
@@ -2163,7 +2176,12 @@ class HomeActivity : Activity() {
             }
             addView(dockArt, LinearLayout.LayoutParams(dp(30), dp(30)))
             dockTitle = label("Rien en lecture", 12, text, 700)
-            addView(dockTitle, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(7) })
+            // Cabine: the title with the progress line under it, as in the reference cabin's dock.
+            addView(column().apply {
+                addView(dockTitle)
+                dockTrack = MediaTrack(context, tint(text, if (night) 0x33 else 0x1F), studioBlue)
+                addView(dockTrack, LinearLayout.LayoutParams(-1, dp(2)).apply { topMargin = dp(3) })
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(7) })
             fun button(icon: Int, description: String, action: () -> Unit) = ImageButton(context).apply {
                 setImageResource(icon)
                 imageTintList = ColorStateList.valueOf(text)
@@ -2201,8 +2219,15 @@ class HomeActivity : Activity() {
     private fun cabinMediaBody() {
         mediaBody.apply {
             addView(row().apply {
+                // Tabs, like the reference cabin's music: its home, the large player, and the media apps.
                 mediaApp = caps("Média", muted)
-                addView(mediaApp, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(2) })
+                cabinTabs = listOf("Accueil", "Lecteur", "Applis").mapIndexed { page, name ->
+                    label(name, 12, muted, 700).apply {
+                        setPadding(dp(2), dp(3), dp(8), dp(3))
+                        setOnClickListener { showCabinPage(page) }
+                    }.also { addView(it, wrap()) }
+                }
+                addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
                 mediaBars = EqualizerBars(context, studioBlue)
                 addView(mediaBars, LinearLayout.LayoutParams(dp(14), dp(10)).apply { marginEnd = dp(8) })
                 addView(label("Radio", 11, studioBlue, 700).apply {
@@ -2307,12 +2332,17 @@ class HomeActivity : Activity() {
                 }
                 cabinPlayer.visibility = View.GONE
                 addView(cabinPlayer, FrameLayout.LayoutParams(-1, -1))
+                cabinApps = column().apply { visibility = View.GONE }
+                addView(cabinApps, FrameLayout.LayoutParams(-1, -1))
             }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
         }
         renderRecent()
+        showCabinPage(0)
     }
 
     private lateinit var cabinHome: View
+    private lateinit var cabinApps: LinearLayout
+    private var cabinTabs: List<TextView> = emptyList()
     private lateinit var cabinPlayer: View
     private lateinit var cabinTileTitle: TextView
     private lateinit var cabinTilePlay: ImageButton
@@ -2329,10 +2359,60 @@ class HomeActivity : Activity() {
     private fun recentName(state: MediaState, title: String): String =
         state.subtitle?.trim()?.takeIf { state.source == RADIO_PACKAGE && state.programme != null && it.isNotEmpty() } ?: title
 
-    private fun showCabinPlayer(shown: Boolean) {
-        if (!::cabinPlayer.isInitialized) return
-        cabinPlayer.visibility = if (shown) View.VISIBLE else View.GONE
-        cabinHome.visibility = if (shown) View.GONE else View.VISIBLE
+    private fun showCabinPlayer(shown: Boolean) = showCabinPage(if (shown) 1 else 0)
+
+    /** Shows one page of the Cabine's music: 0 its home, 1 the large player, 2 the media apps. */
+    private fun showCabinPage(page: Int) {
+        if (!::cabinPlayer.isInitialized || !::cabinApps.isInitialized) return
+        cabinHome.visibility = if (page == 0) View.VISIBLE else View.GONE
+        cabinPlayer.visibility = if (page == 1) View.VISIBLE else View.GONE
+        cabinApps.visibility = if (page == 2) View.VISIBLE else View.GONE
+        if (page == 2) renderCabinApps()
+        cabinTabs.forEachIndexed { index, tab -> tab.setTextColor(if (index == page) text else muted); tab.textSize = if (index == page) 13f else 12f }
+    }
+
+    /**
+     * The media apps on the head unit (those offering their music to cars and players, as Android lists them), three
+     * by three with their names; a tap plays the app's last again, or opens it.
+     */
+    private fun renderCabinApps() {
+        cabinApps.removeAllViews()
+        val packages = runCatching {
+            packageManager.queryIntentServices(Intent("android.media.browse.MediaBrowserService"), 0)
+                .map { it.serviceInfo.packageName }
+        }.getOrDefault(emptyList())
+        val apps = (listOf(RADIO_PACKAGE) + packages).distinct()
+            .filter { it != packageName && packageManager.getLaunchIntentForPackage(it) != null }.take(9)
+        if (apps.isEmpty()) {
+            cabinApps.addView(label("Aucune appli de musique trouvée", 12, muted), wrap().apply { topMargin = dp(12) })
+            return
+        }
+        apps.chunked(3).forEach { line ->
+            cabinApps.addView(row().apply {
+                gravity = Gravity.FILL
+                line.forEach { app ->
+                    addView(column().apply {
+                        gravity = Gravity.CENTER_HORIZONTAL
+                        background = pressable(null, 12)
+                        setPadding(0, dp(4), 0, dp(4))
+                        addView(ImageView(context).apply {
+                            setImageDrawable(runCatching { packageManager.getApplicationIcon(app) }.getOrNull())
+                        }, LinearLayout.LayoutParams(dp(40), dp(40)))
+                        addView(label(appLabel(app), 10, text, 600).apply {
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            gravity = Gravity.CENTER_HORIZONTAL
+                        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
+                        contentDescription = appLabel(app)
+                        setOnClickListener {
+                            if (!mediaResume.play(app, media.live())) packageManager.getLaunchIntentForPackage(app)?.let(::startSafely)
+                        }
+                        RadioMotion.pressScale(this, .94f)
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                }
+                repeat(3 - line.size) { addView(View(context), LinearLayout.LayoutParams(0, 1, 1f)) }
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        }
     }
 
     private fun playPause() {
@@ -2435,6 +2515,8 @@ class HomeActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
     }
 
+    private var topSpeed: TextView? = null
+    private var dockTrack: MediaTrack? = null
     private lateinit var cabinTrack: MediaTrack
     private lateinit var cabinElapsed: TextView
     private lateinit var cabinTotal: TextView
@@ -2470,11 +2552,13 @@ class HomeActivity : Activity() {
         when {
             !hasMedia -> {
                 cabinTrack.fraction = 0f
+                dockTrack?.fraction = 0f
                 cabinElapsed.text = ""
                 cabinTotal.text = ""
             }
             state.durationMs > 0 && state.positionMs >= 0 -> {
                 cabinTrack.fraction = state.positionMs.toFloat() / state.durationMs
+                dockTrack?.fraction = cabinTrack.fraction
                 cabinElapsed.setTextColor(muted)
                 cabinElapsed.text = MediaTrack.time(state.positionMs)
                 cabinTotal.text = MediaTrack.time(state.durationMs)
@@ -2483,6 +2567,7 @@ class HomeActivity : Activity() {
             else -> {
                 // A live stream: the line full, « En direct » in red, the programme's hours when the radio gives them.
                 cabinTrack.fraction = if (state.playing) 1f else 0f
+                dockTrack?.fraction = cabinTrack.fraction
                 cabinElapsed.setTextColor(0xFFE5262E.toInt())
                 cabinElapsed.text = if (state.playing) "● EN DIRECT" else "EN DIRECT"
                 cabinTotal.text = state.programmeHours.orEmpty()
@@ -2732,6 +2817,11 @@ class HomeActivity : Activity() {
         val state = gps.snapshot()
         gauge.setSpeed(state.speed.kmh)
         roadGauge?.heading(state.bearing)
+        topSpeed?.let { view ->
+            val kmh = state.speed.kmh
+            view.text = kmh?.toString() ?: "—"
+            view.setTextColor(if (kmh != null && activeLimit()?.let { kmh > it } == true) 0xFFE5262E.toInt() else text)
+        }
         altitudeText.text = state.altitude?.let { "≈ $it m" }.orEmpty()
         val message = when (state.status) {
             "Precise location off" -> "Localisation précise désactivée"
@@ -3482,6 +3572,11 @@ class HomeActivity : Activity() {
                 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 addView(label("Si la route de gauche se courbe du mauvais côté dans les virages, choisis « Inversés ».",
                     12, muted).apply { maxLines = 2 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+                addView(caps("Cabine toujours sombre (comme le SU7)"), wrap().apply { topMargin = dp(14) })
+                addView(choices(listOf(false, true), prefs.getBoolean(CABIN_DARK, false),
+                    { if (it) "Oui" else "Non, suivre le thème" }, { null }) {
+                    prefs.edit().putBoolean(CABIN_DARK, it).apply()
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 addView(caps("Fond de la Cabine"), wrap().apply { topMargin = dp(14) })
                 addView(choices(listOf(SOFT, WALLPAPER), if (cabinWallpaper) WALLPAPER else SOFT,
                     { if (it == WALLPAPER) "Fond d’écran Android" else "Dégradé doux" }, { null }) {
@@ -3965,6 +4060,7 @@ class HomeActivity : Activity() {
         const val CABIN = "cabin"
         const val CABIN_BACK = "cabin_back"
         const val INVERT_TURNS = "invert_turns"
+        const val CABIN_DARK = "cabin_dark"
         const val REQUEST_VOICE = 4711
         const val SOFT = "soft"
         const val WALLPAPER = "wallpaper"
