@@ -1233,40 +1233,61 @@ class HomeActivity : Activity() {
         renderRecent()
     }
 
-    /** The last four covers in one row; a tap plays that app again, or opens it. Empty places stay soft squares. */
+    /**
+     * The last things played as covers; a tap plays that one again (its own station when the app is running), or
+     * opens the app. Studio: four in one row. Cabine: six, three by two, each with its name, like the reference
+     * cabin's playlists. Empty places stay soft squares.
+     */
     private fun renderRecent() {
         if (!::recentGrid.isInitialized) return
         recentGrid.removeAllViews()
         val items = recent.items
-        // Studio: the last four; Cabine: the last five, smaller, in one row under the title.
-        val count = if (cabin) 5 else 4
-        (0 until count).chunked(count).forEachIndexed { line, indexes ->
+        val count = if (cabin) 6 else 4
+        val perRow = if (cabin) 3 else 4
+        (0 until count).chunked(perRow).forEachIndexed { line, indexes ->
             recentGrid.addView(row().apply {
                 gravity = Gravity.FILL
                 indexes.forEachIndexed { column, index ->
                     val item = items.getOrNull(index)
-                    addView(FrameLayout(context).apply {
+                    val cover = FrameLayout(context).apply {
                         roundedClip(this, if (cabin) 9 else 12)
                         background = shelf()
-                        val cover = item?.let(recent::cover)
-                        if (cover != null) addView(ImageView(context).apply {
+                        val bitmap = item?.let(recent::cover)
+                        if (bitmap != null) addView(ImageView(context).apply {
                             scaleType = ImageView.ScaleType.FIT_CENTER
-                            setImageBitmap(cover)
+                            setImageBitmap(bitmap)
                         }, FrameLayout.LayoutParams(-1, -1))
-                        else addView(label("♪", if (cabin) 13 else 18, tint(muted, 0x99), 700).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
-                        if (item != null) {
-                            contentDescription = "${item.title}, ${appLabel(item.source)}"
-                            setOnClickListener {
-                                // That very station (or track) again when its app is running; else the app's last.
-                                val played = item.mediaId.isNotEmpty() && media.playId(item.source, item.mediaId)
-                                if (!played && !mediaResume.play(item.source, media.live()))
-                                    packageManager.getLaunchIntentForPackage(item.source)?.let(::startSafely)
-                            }
-                            RadioMotion.pressScale(this, .94f)
+                        else addView(label("♪", if (cabin) 14 else 18, tint(muted, 0x99), 700).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
+                    }
+                    val cell: View = if (!cabin) cover else column().apply {
+                        // A square cover as large as the cell allows, its name under it.
+                        addView(FrameLayout(context).apply {
+                            addView(object : FrameLayout(context) {
+                                override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                                    val size = minOf(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec))
+                                    val exact = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
+                                    super.onMeasure(exact, exact)
+                                }
+                            }.apply { addView(cover, FrameLayout.LayoutParams(-1, -1)) }, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+                        }, LinearLayout.LayoutParams(-1, 0, 1f))
+                        addView(label(item?.title.orEmpty(), 9, muted, 600).apply {
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            gravity = Gravity.CENTER_HORIZONTAL
+                        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+                    }
+                    if (item != null) cell.apply {
+                        contentDescription = "${item.title}, ${appLabel(item.source)}"
+                        setOnClickListener {
+                            val played = item.mediaId.isNotEmpty() && media.playId(item.source, item.mediaId)
+                            if (!played && !mediaResume.play(item.source, media.live()))
+                                packageManager.getLaunchIntentForPackage(item.source)?.let(::startSafely)
                         }
-                    }, LinearLayout.LayoutParams(0, -1, 1f).apply { if (column < count - 1) marginEnd = dp(if (cabin) 6 else 8) })
+                        RadioMotion.pressScale(this, .94f)
+                    }
+                    addView(cell, LinearLayout.LayoutParams(0, -1, 1f).apply { if (column < indexes.size - 1) marginEnd = dp(if (cabin) 7 else 8) })
                 }
-            }, LinearLayout.LayoutParams(-1, 0, 1f).apply { if (line > 0) topMargin = dp(8) })
+            }, LinearLayout.LayoutParams(-1, 0, 1f).apply { if (line > 0) topMargin = dp(if (cabin) 5 else 8) })
         }
     }
 
@@ -2198,90 +2219,220 @@ class HomeActivity : Activity() {
                     RadioMotion.pressScale(this, .94f)
                 }, LinearLayout.LayoutParams(-2, dp(24)))
             })
-            // The cover, as large as the card allows and always square.
+            // Two pages in the card, like the reference cabin's music: its home (tiles, the last radios, a small
+            // player at the foot) and, from a tap on what plays, the large player.
             addView(FrameLayout(context).apply {
-                addView(object : FrameLayout(context) {
-                    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-                        val size = minOf(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec))
-                        val exact = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
-                        super.onMeasure(exact, exact)
+                cabinHome = cabinHomePage()
+                addView(cabinHome, FrameLayout.LayoutParams(-1, -1))
+                cabinPlayer = column().apply {
+                    // The cover, as large as the card allows and always square.
+                    addView(FrameLayout(context).apply {
+                        addView(object : FrameLayout(context) {
+                            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                                val size = minOf(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec))
+                                val exact = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
+                                super.onMeasure(exact, exact)
+                            }
+                        }.apply {
+                            roundedClip(this, 14)
+                            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                                intArrayOf(0xFF4A6FD0.toInt(), 0xFF233B73.toInt()))
+                            elevation = dp(4).toFloat()
+                            mediaInitial = label("♪", 34, 0x99FFFFFF.toInt(), 700).apply { gravity = Gravity.CENTER }
+                            addView(mediaInitial, FrameLayout.LayoutParams(-1, -1))
+                            mediaArt = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+                            addView(mediaArt, FrameLayout.LayoutParams(-1, -1))
+                            contentDescription = "En lecture"
+                            setOnClickListener { openMediaSource() }
+                        }, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+                    }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10) })
+                    mediaTitle = label("Rien en lecture", 16, text, 700).apply {
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
                     }
-                }.apply {
-                    roundedClip(this, 14)
-                    background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                        intArrayOf(0xFF4A6FD0.toInt(), 0xFF233B73.toInt()))
-                    elevation = dp(4).toFloat()
-                    mediaInitial = label("♪", 34, 0x99FFFFFF.toInt(), 700).apply { gravity = Gravity.CENTER }
-                    addView(mediaInitial, FrameLayout.LayoutParams(-1, -1))
-                    mediaArt = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
-                    addView(mediaArt, FrameLayout.LayoutParams(-1, -1))
-                    contentDescription = "En lecture"
-                    setOnClickListener { openMediaSource() }
-                }, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-            }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10) })
-            mediaTitle = label("Rien en lecture", 16, text, 700).apply {
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }
-            addView(mediaTitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10); marginStart = dp(2) })
-            mediaSubtitle = label("", 12, muted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-            addView(mediaSubtitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(1); marginStart = dp(2) })
-            mediaAction = label("", 11, studioBlue, 700).apply {
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setPadding(dp(2), dp(3), 0, dp(3))
-                background = pressable(null, 8)
-            }
-            addView(mediaAction, LinearLayout.LayoutParams(-1, -2))
-            mediaControls = row().apply {
-                gravity = Gravity.CENTER
-                fun button(icon: Int, description: String, size: Int, action: () -> Unit) = ImageButton(context).apply {
-                    setImageResource(icon)
-                    imageTintList = ColorStateList.valueOf(text)
-                    background = pressable(null, 20)
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    setPadding(dp(size), dp(size), dp(size), dp(size))
-                    contentDescription = description
-                    setOnClickListener { action() }
-                }
-                // Like the reference cabin's player: the heart, previous, play, next, and the list (the app itself).
-                fun slot(view: View, size: Int) = FrameLayout(context).apply {
-                    addView(view, FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER))
-                }
-                cabinHeart = button(R.drawable.ic_home_heart, "Ajouter aux favoris", 10) {
-                    media.snapshot().favorites.firstOrNull()?.let { (action, _) ->
-                        if (media.favorite(action)) Toast.makeText(context, "Ajouté aux favoris", Toast.LENGTH_SHORT).show()
+                    addView(mediaTitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10); marginStart = dp(2) })
+                    mediaSubtitle = label("", 12, muted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+                    addView(mediaSubtitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(1); marginStart = dp(2) })
+                    mediaAction = label("", 11, studioBlue, 700).apply {
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setPadding(dp(2), dp(3), 0, dp(3))
+                        background = pressable(null, 8)
                     }
+                    addView(mediaAction, LinearLayout.LayoutParams(-1, -2))
+                    mediaControls = row().apply {
+                        gravity = Gravity.CENTER
+                        fun button(icon: Int, description: String, size: Int, action: () -> Unit) = ImageButton(context).apply {
+                            setImageResource(icon)
+                            imageTintList = ColorStateList.valueOf(text)
+                            background = pressable(null, 20)
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            setPadding(dp(size), dp(size), dp(size), dp(size))
+                            contentDescription = description
+                            setOnClickListener { action() }
+                        }
+                        // Like the reference cabin's player: the heart, previous, play, next, and the list (the app itself).
+                        fun slot(view: View, size: Int) = FrameLayout(context).apply {
+                            addView(view, FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER))
+                        }
+                        cabinHeart = button(R.drawable.ic_home_heart, "Ajouter aux favoris", 10) {
+                            media.snapshot().favorites.firstOrNull()?.let { (action, _) ->
+                                if (media.favorite(action)) Toast.makeText(context, "Ajouté aux favoris", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        addView(slot(cabinHeart, 36), LinearLayout.LayoutParams(0, -1, 1f))
+                        addView(slot(button(R.drawable.ic_home_previous, "Précédent", 9) { media.command(PlaybackState.ACTION_SKIP_TO_PREVIOUS) }, 38),
+                            LinearLayout.LayoutParams(0, -1, 1f))
+                        playButton = button(R.drawable.ic_home_play, "Lecture", 6) {
+                            media.command(PlaybackState.ACTION_PLAY_PAUSE).takeIf { it } ?: media.command(PlaybackState.ACTION_PLAY)
+                        }
+                        addView(slot(playButton, 44), LinearLayout.LayoutParams(0, -1, 1.2f))
+                        addView(slot(button(R.drawable.ic_home_next, "Suivant", 9) { media.command(PlaybackState.ACTION_SKIP_TO_NEXT) }, 38),
+                            LinearLayout.LayoutParams(0, -1, 1f))
+                        addView(slot(button(R.drawable.ic_home_list, "Retour à l’accueil musique", 10) { showCabinPlayer(false) }, 36),
+                            LinearLayout.LayoutParams(0, -1, 1f))
+                    }
+                    // The progress line with the times; for a live radio, « En direct » and the programme's hours.
+                    addView(column().apply {
+                        cabinTrack = MediaTrack(context, tint(text, if (night) 0x33 else 0x1F), studioBlue)
+                        addView(cabinTrack, LinearLayout.LayoutParams(-1, dp(4)))
+                        addView(row().apply {
+                            cabinElapsed = label("", 10, muted, 600)
+                            addView(cabinElapsed, LinearLayout.LayoutParams(0, -2, 1f))
+                            cabinTotal = label("", 10, muted, 600)
+                            addView(cabinTotal, wrap())
+                        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
+                    }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); marginStart = dp(2); marginEnd = dp(2) })
+                    addView(mediaControls, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(2) })
                 }
-                addView(slot(cabinHeart, 36), LinearLayout.LayoutParams(0, -1, 1f))
-                addView(slot(button(R.drawable.ic_home_previous, "Précédent", 9) { media.command(PlaybackState.ACTION_SKIP_TO_PREVIOUS) }, 38),
-                    LinearLayout.LayoutParams(0, -1, 1f))
-                playButton = button(R.drawable.ic_home_play, "Lecture", 6) {
-                    media.command(PlaybackState.ACTION_PLAY_PAUSE).takeIf { it } ?: media.command(PlaybackState.ACTION_PLAY)
-                }
-                addView(slot(playButton, 44), LinearLayout.LayoutParams(0, -1, 1.2f))
-                addView(slot(button(R.drawable.ic_home_next, "Suivant", 9) { media.command(PlaybackState.ACTION_SKIP_TO_NEXT) }, 38),
-                    LinearLayout.LayoutParams(0, -1, 1f))
-                addView(slot(button(R.drawable.ic_home_list, "Ouvrir la liste de l’appli", 10) { openMediaSource() }, 36),
-                    LinearLayout.LayoutParams(0, -1, 1f))
-            }
-            // The last five radios (or tracks) played, one tap plays that one again.
-            recentGrid = column()
-            addView(recentGrid, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(6) })
-            // The progress line with the times; for a live radio, « En direct » and the programme's hours.
-            addView(column().apply {
-                cabinTrack = MediaTrack(context, tint(text, if (night) 0x33 else 0x1F), studioBlue)
-                addView(cabinTrack, LinearLayout.LayoutParams(-1, dp(4)))
-                addView(row().apply {
-                    cabinElapsed = label("", 10, muted, 600)
-                    addView(cabinElapsed, LinearLayout.LayoutParams(0, -2, 1f))
-                    cabinTotal = label("", 10, muted, 600)
-                    addView(cabinTotal, wrap())
-                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); marginStart = dp(2); marginEnd = dp(2) })
-            addView(mediaControls, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(2) })
+                cabinPlayer.visibility = View.GONE
+                addView(cabinPlayer, FrameLayout.LayoutParams(-1, -1))
+            }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
         }
         renderRecent()
+    }
+
+    private lateinit var cabinHome: View
+    private lateinit var cabinPlayer: View
+    private lateinit var cabinTileTitle: TextView
+    private lateinit var cabinTilePlay: ImageButton
+    private lateinit var cabinResume: TextView
+    private lateinit var cabinMiniArt: ImageView
+    private lateinit var cabinMiniTitle: TextView
+    private lateinit var cabinMiniSubtitle: TextView
+    private lateinit var cabinMiniPlay: ImageButton
+
+    /**
+     * The name kept under a recent cover: the station for Radio Maroc & Coran, which puts the programme in the title and
+     * the station in the subtitle while a programme is on; the title for any other app.
+     */
+    private fun recentName(state: MediaState, title: String): String =
+        state.subtitle?.trim()?.takeIf { state.source == RADIO_PACKAGE && state.programme != null && it.isNotEmpty() } ?: title
+
+    private fun showCabinPlayer(shown: Boolean) {
+        if (!::cabinPlayer.isInitialized) return
+        cabinPlayer.visibility = if (shown) View.VISIBLE else View.GONE
+        cabinHome.visibility = if (shown) View.GONE else View.VISIBLE
+    }
+
+    private fun playPause() {
+        media.command(PlaybackState.ACTION_PLAY_PAUSE).takeIf { it } ?: media.command(PlaybackState.ACTION_PLAY)
+    }
+
+    /**
+     * The Cabine's music home, after the reference cabin: two warm tiles (the radio, and the last app again) beside a
+     * large violet one for what plays, the last radios as a grid of covers with their names, and a small player.
+     */
+    private fun cabinHomePage() = column().apply {
+        fun tile(colors: IntArray, radius: Int = 12) = pressable(GradientDrawable(GradientDrawable.Orientation.TL_BR, colors)
+            .apply { cornerRadius = dp(radius).toFloat() }, radius)
+        addView(row().apply {
+            gravity = Gravity.FILL
+            addView(column().apply {
+                addView(label("Radio & Coran", 11, Color.WHITE, 700).apply {
+                    gravity = Gravity.BOTTOM or Gravity.START
+                    maxLines = 2
+                    setPadding(dp(9), 0, dp(6), dp(6))
+                    background = tile(intArrayOf(0xFFFF4F5E.toInt(), 0xFFFF7B5C.toInt()))
+                    contentDescription = "Écouter Radio Maroc & Coran"
+                    setOnClickListener {
+                        if (!mediaResume.play(RADIO_PACKAGE, media.live()))
+                            packageManager.getLaunchIntentForPackage(RADIO_PACKAGE)?.let(::startSafely) ?: showApps(editing = false)
+                    }
+                    RadioMotion.pressScale(this, .96f)
+                }, LinearLayout.LayoutParams(-1, 0, 1f))
+                cabinResume = label("Reprendre", 11, Color.WHITE, 700).apply {
+                    gravity = Gravity.BOTTOM or Gravity.START
+                    maxLines = 2
+                    setPadding(dp(9), 0, dp(6), dp(6))
+                    background = tile(intArrayOf(0xFFFF7A2F.toInt(), 0xFFFFA94D.toInt()))
+                    setOnClickListener {
+                        val last = mediaResume.last ?: RADIO_PACKAGE
+                        if (!mediaResume.play(last, media.live())) packageManager.getLaunchIntentForPackage(last)?.let(::startSafely)
+                    }
+                    RadioMotion.pressScale(this, .96f)
+                }
+                addView(cabinResume, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(6) })
+            }, LinearLayout.LayoutParams(0, -1, 1f))
+            addView(FrameLayout(context).apply {
+                background = tile(intArrayOf(0xFF8B5CF6.toInt(), 0xFFD04FD8.toInt()), 14)
+                addView(column().apply {
+                    addView(caps("En lecture", 0xCCFFFFFF.toInt()))
+                    cabinTileTitle = label("Rien en lecture", 12, Color.WHITE, 700).apply {
+                        maxLines = 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    }
+                    addView(cabinTileTitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+                }, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(9), dp(8), dp(8), 0) })
+                cabinTilePlay = ImageButton(context).apply {
+                    setImageResource(R.drawable.ic_home_play)
+                    imageTintList = ColorStateList.valueOf(0xFF8B5CF6.toInt())
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                    background = pressable(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }, 16)
+                    contentDescription = "Lecture"
+                    setOnClickListener { playPause() }
+                }
+                addView(cabinTilePlay, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(8), dp(8)) })
+                contentDescription = "Ouvrir le lecteur"
+                setOnClickListener { showCabinPlayer(true) }
+                RadioMotion.pressScale(this, .97f)
+            }, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(6) })
+        }, LinearLayout.LayoutParams(-1, dp(86)))
+        addView(caps("Dernières radios  ›", text), wrap().apply { topMargin = dp(9); marginStart = dp(1) })
+        recentGrid = column()
+        addView(recentGrid, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(5) })
+        // The small player at the foot, as in the reference: a tap opens the large one.
+        addView(row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = pressable(null, 10)
+            cabinMiniArt = ImageView(context).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                roundedClip(this, 7)
+            }
+            addView(cabinMiniArt, LinearLayout.LayoutParams(dp(30), dp(30)))
+            addView(column().apply {
+                cabinMiniTitle = label("Rien en lecture", 12, text, 700).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+                cabinMiniSubtitle = label("", 10, muted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+                addView(cabinMiniTitle)
+                addView(cabinMiniSubtitle)
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+            fun key(icon: Int, description: String, action: () -> Unit) = ImageButton(context).apply {
+                setImageResource(icon)
+                imageTintList = ColorStateList.valueOf(text)
+                background = pressable(null, 14)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(7), dp(7), dp(7), dp(7))
+                contentDescription = description
+                setOnClickListener { action() }
+            }
+            cabinMiniPlay = key(R.drawable.ic_home_play, "Lecture") { playPause() }
+            addView(cabinMiniPlay, LinearLayout.LayoutParams(dp(32), dp(32)))
+            addView(key(R.drawable.ic_home_next, "Suivant") { media.command(PlaybackState.ACTION_SKIP_TO_NEXT) },
+                LinearLayout.LayoutParams(dp(32), dp(32)))
+            contentDescription = "Ouvrir le lecteur"
+            setOnClickListener { showCabinPlayer(true) }
+        }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
     }
 
     private lateinit var cabinTrack: MediaTrack
@@ -2296,6 +2447,25 @@ class HomeActivity : Activity() {
         if (!cabin || !::cabinTrack.isInitialized) return
         handler.removeCallbacks(cabinTick)
         val hasMedia = state.source != null && (state.title != null || state.playing)
+        // The music home: the violet tile and the small player say what plays; the warm tile names the last app.
+        if (::cabinTileTitle.isInitialized) {
+            val title = if (hasMedia) state.title ?: appLabel(state.source) else "Rien en lecture"
+            cabinTileTitle.text = title
+            cabinMiniTitle.text = title
+            cabinMiniSubtitle.text = if (hasMedia) state.subtitle.orEmpty() else "Touchez une radio"
+            val icon = if (state.playing) R.drawable.ic_home_pause else R.drawable.ic_home_play
+            cabinTilePlay.setImageResource(icon)
+            cabinMiniPlay.setImageResource(icon)
+            val art = state.artwork.takeIf { hasMedia }
+            if (art != null) { cabinMiniArt.imageTintList = null; cabinMiniArt.setPadding(0, 0, 0, 0); cabinMiniArt.background = null; cabinMiniArt.setImageBitmap(art) }
+            else {
+                cabinMiniArt.setImageResource(R.drawable.ic_home_play)
+                cabinMiniArt.imageTintList = ColorStateList.valueOf(muted)
+                cabinMiniArt.setPadding(dp(8), dp(8), dp(8), dp(8))
+                cabinMiniArt.background = shelf()
+            }
+            cabinResume.text = "Reprendre\n" + appLabel(mediaResume.last ?: RADIO_PACKAGE)
+        }
         cabinHeart.visibility = if (hasMedia && state.favorites.isNotEmpty()) View.VISIBLE else View.INVISIBLE
         when {
             !hasMedia -> {
@@ -2989,7 +3159,7 @@ class HomeActivity : Activity() {
             val source = state.source
             val title = state.title
             val artwork = state.artwork
-            if (hasMedia && source != null && title != null && artwork != null && recent.add(source, title, artwork, state.mediaId)) renderRecent()
+            if (hasMedia && source != null && title != null && artwork != null && recent.add(source, recentName(state, title), artwork, state.mediaId)) renderRecent()
             // Cabine: while something plays, the list key opens its app; the line under the title stays for the radio's
             // programme or nothing.
             if (cabin && hasMedia) {
