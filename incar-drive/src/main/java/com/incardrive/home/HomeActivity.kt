@@ -1238,29 +1238,33 @@ class HomeActivity : Activity() {
         if (!::recentGrid.isInitialized) return
         recentGrid.removeAllViews()
         val items = recent.items
-        (0 until 4).chunked(4).forEachIndexed { line, indexes ->
+        // Studio: the last four; Cabine: the last five, smaller, in one row under the title.
+        val count = if (cabin) 5 else 4
+        (0 until count).chunked(count).forEachIndexed { line, indexes ->
             recentGrid.addView(row().apply {
                 gravity = Gravity.FILL
                 indexes.forEachIndexed { column, index ->
                     val item = items.getOrNull(index)
                     addView(FrameLayout(context).apply {
-                        roundedClip(this, 12)
+                        roundedClip(this, if (cabin) 9 else 12)
                         background = shelf()
                         val cover = item?.let(recent::cover)
                         if (cover != null) addView(ImageView(context).apply {
                             scaleType = ImageView.ScaleType.FIT_CENTER
                             setImageBitmap(cover)
                         }, FrameLayout.LayoutParams(-1, -1))
-                        else addView(label("♪", 18, tint(muted, 0x99), 700).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
+                        else addView(label("♪", if (cabin) 13 else 18, tint(muted, 0x99), 700).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
                         if (item != null) {
                             contentDescription = "${item.title}, ${appLabel(item.source)}"
                             setOnClickListener {
-                                if (!mediaResume.play(item.source, media.live()))
+                                // That very station (or track) again when its app is running; else the app's last.
+                                val played = item.mediaId.isNotEmpty() && media.playId(item.source, item.mediaId)
+                                if (!played && !mediaResume.play(item.source, media.live()))
                                     packageManager.getLaunchIntentForPackage(item.source)?.let(::startSafely)
                             }
                             RadioMotion.pressScale(this, .94f)
                         }
-                    }, LinearLayout.LayoutParams(0, -1, 1f).apply { if (column < 3) marginEnd = dp(8) })
+                    }, LinearLayout.LayoutParams(0, -1, 1f).apply { if (column < count - 1) marginEnd = dp(if (cabin) 6 else 8) })
                 }
             }, LinearLayout.LayoutParams(-1, 0, 1f).apply { if (line > 0) topMargin = dp(8) })
         }
@@ -2261,6 +2265,9 @@ class HomeActivity : Activity() {
                 addView(slot(button(R.drawable.ic_home_list, "Ouvrir la liste de l’appli", 10) { openMediaSource() }, 36),
                     LinearLayout.LayoutParams(0, -1, 1f))
             }
+            // The last five radios (or tracks) played, one tap plays that one again.
+            recentGrid = column()
+            addView(recentGrid, LinearLayout.LayoutParams(-1, dp(38)).apply { topMargin = dp(6) })
             // The progress line with the times; for a live radio, « En direct » and the programme's hours.
             addView(column().apply {
                 cabinTrack = MediaTrack(context, tint(text, if (night) 0x33 else 0x1F), studioBlue)
@@ -2274,6 +2281,7 @@ class HomeActivity : Activity() {
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); marginStart = dp(2); marginEnd = dp(2) })
             addView(mediaControls, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(2) })
         }
+        renderRecent()
     }
 
     private lateinit var cabinTrack: MediaTrack
@@ -2981,7 +2989,7 @@ class HomeActivity : Activity() {
             val source = state.source
             val title = state.title
             val artwork = state.artwork
-            if (hasMedia && source != null && title != null && artwork != null && recent.add(source, title, artwork)) renderRecent()
+            if (hasMedia && source != null && title != null && artwork != null && recent.add(source, title, artwork, state.mediaId)) renderRecent()
             // Cabine: while something plays, the list key opens its app; the line under the title stays for the radio's
             // programme or nothing.
             if (cabin && hasMedia) {

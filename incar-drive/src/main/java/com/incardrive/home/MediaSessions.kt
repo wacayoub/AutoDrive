@@ -22,6 +22,8 @@ internal data class MediaState(
     val favorites: List<Pair<String, String>> = emptyList(),
     /** Package of the app that plays, so the home screen can open it. */
     val source: String? = null,
+    /** The app's own id for what plays (Radio Maroc & Coran: the station), to ask for it again. */
+    val mediaId: String? = null,
     /** What the station airs now, as Radio Maroc & Coran shares it: the programme, its hours and where it comes from. */
     val programme: String? = null,
     val programmeHours: String? = null,
@@ -133,6 +135,7 @@ internal class MediaSessions(context: Context, private val changed: () -> Unit) 
             if (duration > 0 && progress >= 0) progress.coerceIn(0, duration) else -1,
             favorites,
             current.packageName,
+            metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)?.takeIf { it.isNotBlank() },
             programme,
             extras?.getString("$RADIO.PROGRAMME_HOURS")?.takeIf { programme != null && it.isNotBlank() },
             extras?.getString("$RADIO.PROGRAMME_SOURCE")?.takeIf { programme != null && it.isNotBlank() },
@@ -159,6 +162,13 @@ internal class MediaSessions(context: Context, private val changed: () -> Unit) 
                 else -> return false
             }
         }.isSuccess
+    }
+
+    /** Asks [source]'s running session to play [mediaId] (a radio station); false when it is not running. */
+    fun playId(source: String, mediaId: String): Boolean {
+        if (!hasAccess()) return false
+        val session = available.firstOrNull { it.packageName == source } ?: return false
+        return runCatching { session.transportControls.playFromMediaId(mediaId, null) }.isSuccess
     }
 
     fun favorite(action: String): Boolean {

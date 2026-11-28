@@ -41,4 +41,16 @@ class RecentMediaTest {
         assertEquals(emptyList<RecentMedia.Item>(), dropped)
         assertEquals(listOf(second), RecentMedia.decode(RecentMedia.encode(kept)))
     }
+
+    @Test
+    fun oneRadioStationCountsOnceAndKeepsItsId() {
+        val first = RecentMedia.Item("radio", "Chanson", "a.png", "x", "https://station/one")
+        val other = RecentMedia.Item("radio", "Chanson", "b.png", "y", "https://station/two")
+        val again = RecentMedia.Item("radio", "Autre chanson", "c.png", "z", "https://station/one")
+        var list = RecentMedia.merge(listOf(first), other).first
+        assertEquals(2, list.size)
+        list = RecentMedia.merge(list, again).first
+        assertEquals(listOf(again, other), list)
+        assertEquals(list, RecentMedia.decode(RecentMedia.encode(list)))
+    }
 }
