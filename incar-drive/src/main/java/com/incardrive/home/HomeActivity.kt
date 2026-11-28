@@ -1879,6 +1879,12 @@ class HomeActivity : Activity() {
      * Guidance to the address set in Incar Drive, or else to the place saved as Home or Work in the driver's Google
      * Maps account, which Maps finds by its label.
      */
+    /** Guidance to Home or Work as saved in the navigation app's own account (Google Maps or Waze). */
+    private fun goToSaved(place: Place) {
+        if (!navigation.goToSaved(work = place == Place.WORK)) navMissing()
+        else Toast.makeText(this, "Guidage vers ${place.label} (enregistré dans ${navigation.app().label})", Toast.LENGTH_SHORT).show()
+    }
+
     private fun goTo(place: Place) {
         val own = destination(place)
         val opened = if (own != null) navigation.goTo(own) else navigation.goToSaved(work = place == Place.WORK)
@@ -2381,7 +2387,10 @@ class HomeActivity : Activity() {
             packageManager.queryIntentServices(Intent("android.media.browse.MediaBrowserService"), 0)
                 .map { it.serviceInfo.packageName }
         }.getOrDefault(emptyList())
-        val apps = (listOf(RADIO_PACKAGE) + packages).distinct()
+        // The radio, YouTube, YouTube Music and Spotify first when installed (YouTube offers no music service to
+        // list), then every other media app.
+        val known = listOf(RADIO_PACKAGE, "com.google.android.youtube", "com.google.android.apps.youtube.music", "com.spotify.music")
+        val apps = (known + packages).distinct()
             .filter { it != packageName && packageManager.getLaunchIntentForPackage(it) != null }.take(9)
         if (apps.isEmpty()) {
             cabinApps.addView(label("Aucune appli de musique trouvée", 12, muted), wrap().apply { topMargin = dp(12) })
@@ -2727,7 +2736,8 @@ class HomeActivity : Activity() {
             contentDescription = "Rechercher une destination"
             setOnClickListener { askDestination() }
         }, FrameLayout.LayoutParams(-1, dp(36), Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
-        // Home and work one tap away, under the bar; a long press changes the address.
+        // Home and work one tap away, under the bar: the places saved as Home and Work in the driver's Google Maps
+        // (or Waze) account, straight from there; nothing to type here.
         addView(row().apply {
             Place.entries.forEach { place ->
                 addView(row().apply {
@@ -2744,8 +2754,7 @@ class HomeActivity : Activity() {
                     }, LinearLayout.LayoutParams(dp(14), dp(14)))
                     addView(label(place.label, 11, text, 700), wrap().apply { marginStart = dp(5) })
                     contentDescription = "Aller à ${place.label}"
-                    setOnClickListener { goTo(place) }
-                    setOnLongClickListener { editPlace(place); true }
+                    setOnClickListener { goToSaved(place) }
                 }, LinearLayout.LayoutParams(-2, dp(26)).apply { marginEnd = dp(6) })
             }
         }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(10), dp(50), 0, 0) })
