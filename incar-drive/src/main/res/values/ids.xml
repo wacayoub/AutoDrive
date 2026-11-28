@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The media card's cover frame: its placeholder background and shadow, kept while a cover is shown. -->
+    <item name="home_art_placeholder" type="id" />
+    <item name="home_art_elevation" type="id" />
+</resources>

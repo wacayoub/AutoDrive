@@ -1231,7 +1231,6 @@ class HomeActivity : Activity() {
                         val cover = item?.let(recent::cover)
                         if (cover != null) addView(ImageView(context).apply {
                             scaleType = ImageView.ScaleType.FIT_CENTER
-                            setBackgroundColor(edgeColor(cover))
                             setImageBitmap(cover)
                         }, FrameLayout.LayoutParams(-1, -1))
                         else addView(label("♪", 18, tint(muted, 0x99), 700).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
@@ -1248,14 +1247,6 @@ class HomeActivity : Activity() {
             }, LinearLayout.LayoutParams(-1, 0, 1f).apply { if (line > 0) topMargin = dp(8) })
         }
     }
-
-    /** The colour along a picture's edge (its four corners), to fill around it when shown whole. */
-    private fun edgeColor(bitmap: android.graphics.Bitmap): Int = runCatching {
-        val w = bitmap.width - 1
-        val h = bitmap.height - 1
-        val corners = listOf(bitmap.getPixel(1, 1), bitmap.getPixel(w - 1, 1), bitmap.getPixel(1, h - 1), bitmap.getPixel(w - 1, h - 1))
-        Color.rgb(corners.sumOf { Color.red(it) } / 4, corners.sumOf { Color.green(it) } / 4, corners.sumOf { Color.blue(it) } / 4)
-    }.getOrDefault(Color.TRANSPARENT)
 
     /** The media card takes the colour of what plays, fading from the old one. */
     private fun washWith(color: Int) {
@@ -2877,8 +2868,17 @@ class HomeActivity : Activity() {
         }
         val art = state.artwork.takeIf { hasMedia }
         mediaArt.setImageBitmap(art)
-        // The whole cover or station logo, never cut: the space around it takes the colour of its own edge.
-        mediaArt.setBackgroundColor(art?.takeIf { studio }?.let(::edgeColor) ?: Color.TRANSPARENT)
+        // The whole cover or station logo, square and never cut, straight on the card: the coloured placeholder behind
+        // it (and its shadow) only while there is none.
+        mediaArt.setBackgroundColor(Color.TRANSPARENT)
+        if (studio) (mediaArt.parent as? View)?.let { frame ->
+            if (frame.getTag(R.id.home_art_placeholder) == null) {
+                frame.setTag(R.id.home_art_placeholder, frame.background ?: ColorDrawable(Color.TRANSPARENT))
+                frame.setTag(R.id.home_art_elevation, frame.elevation)
+            }
+            frame.background = if (art != null) null else frame.getTag(R.id.home_art_placeholder) as Drawable
+            frame.elevation = if (art != null) 0f else frame.getTag(R.id.home_art_elevation) as Float
+        }
         mediaArt.visibility = if (art != null) View.VISIBLE else View.INVISIBLE
         mediaInitial.text = state.title?.trim()?.take(1)?.takeIf { hasMedia } ?: "♪"
         // The radio card always glows in the station's colour, like the radio's player.
@@ -2893,7 +2893,7 @@ class HomeActivity : Activity() {
                 dockArt.imageTintList = null
                 dockArt.setPadding(0, 0, 0, 0)
                 dockArt.setImageBitmap(art)
-                dockArt.background = ColorDrawable(edgeColor(art))
+                dockArt.background = null
             } else {
                 dockArt.background = shelf()
                 dockArt.setImageResource(R.drawable.ic_home_play)
