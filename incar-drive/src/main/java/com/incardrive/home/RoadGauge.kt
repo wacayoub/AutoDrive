@@ -709,7 +709,7 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         val blinkSide = if (bend && (liveMeters ?: 0) <= 300) (if (turn!!.turn == Turn.LEFT) -1 else 1) else 0
         val blinkOn = blinkSide != 0 && (System.nanoTime() / 450_000_000L) % 2L == 0L
         // Cabine: the car from behind in the middle lane, as on an assisted-driving screen.
-        if (flat && vehicle) drawCar(canvas, carX, carBottom, carWidth, if (blinkOn) blinkSide else 0)
+        if (flat && vehicle) drawCarRear(canvas, carX, carBottom, carWidth, if (blinkOn) blinkSide else 0)
         else if (flat) drawCarAbove(canvas, cx, carBottom, carWidth, if (blinkOn) blinkSide else 0)
         else drawCar(canvas, cx, carBottom, carWidth, if (blinkOn) blinkSide else 0)
 
@@ -1390,18 +1390,24 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         canvas.drawPath(path, roadPaint)
         roadPaint.shader = null
         // The carpet ahead in the car's lane: blue, or the traffic's colours by distance.
+        // The path ahead as an assisted-driving screen draws it: a soft glow the width of the lane, and a narrower
+        // bright band in its middle, both fading into the distance.
+        fun band(y0: Float, y1: Float, width: Float, color: Int, near: Int, far: Int) {
+            path.reset()
+            val n = 10
+            for (i in 0..n) { val y = y0 + (y1 - y0) * i / n; val x = mid(y) - half(y) / 3f * width; if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+            for (i in n downTo 0) { val y = y0 + (y1 - y0) * i / n; path.lineTo(mid(y) + half(y) / 3f * width, y) }
+            path.close()
+            roadPaint.shader = linear(0f, at(0f), 0f, at(160f), ColorUtils.setAlphaComponent(color, near), ColorUtils.setAlphaComponent(color, far))
+            canvas.drawPath(path, roadPaint)
+            roadPaint.shader = null
+        }
         fun carpet(from: Float, to: Float, color: Int) {
             val y0 = at(from)
             val y1 = at(to)
             if (y0 - y1 < .5f) return
-            path.reset()
-            val n = 10
-            for (i in 0..n) { val y = y0 + (y1 - y0) * i / n; val x = mid(y) - half(y) / 3f * .8f; if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
-            for (i in n downTo 0) { val y = y0 + (y1 - y0) * i / n; path.lineTo(mid(y) + half(y) / 3f * .8f, y) }
-            path.close()
-            roadPaint.shader = linear(0f, y0, 0f, at(160f), ColorUtils.setAlphaComponent(color, 0xD9), ColorUtils.setAlphaComponent(color, 0x1A))
-            canvas.drawPath(path, roadPaint)
-            roadPaint.shader = null
+            band(y0, y1, .85f, color, 0x40, 0x00)
+            band(y0, y1, .5f, color, 0xF2, 0x26)
         }
         val stretches = aheadFlow.ifEmpty { flow?.let { listOf(FlowStretch(0, 400, it)) } ?: emptyList() }
         if (stretches.isEmpty()) carpet(0f, 160f, guideColor)
@@ -1414,6 +1420,21 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
                 shownTo = to.toFloat()
             }
             if (shownTo < 160f) carpet(shownTo, 160f, guideColor)
+        }
+        // Chevrons of light running forward along the path, quicker with the car.
+        linePaint.strokeCap = Paint.Cap.ROUND
+        for (k in 0 until 6) {
+            val d = 6f + (k + flowPhase) * 22f
+            val y = at(d)
+            val hw = half(y) / 3f * .3f
+            val fade = (1f - d / 140f).coerceIn(0f, 1f)
+            linePaint.color = ColorUtils.setAlphaComponent(Color.WHITE, (fade * 0xCC).toInt())
+            linePaint.strokeWidth = maxOf(1f, hw * .28f)
+            path.reset()
+            path.moveTo(mid(y) - hw, y + hw * .55f)
+            path.lineTo(mid(y), y)
+            path.lineTo(mid(y) + hw, y + hw * .55f)
+            canvas.drawPath(path, linePaint)
         }
         // The lane lines: solid at the edges, dashed between the lanes, running down with the car.
         val line = if (dark) 0xB3FFFFFF.toInt() else Color.WHITE
@@ -1623,6 +1644,93 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         rect.set(cx - half * .78f, y(.965f) - tail, cx + half * .78f, y(.965f))
         canvas.drawRoundRect(rect, density, density, carPaint)
     }
+
+    /**
+     * Cabine: the car from behind and a little above, low and wide like a recent electric saloon: glass roof and rear
+     * window in one dark sweep, a short boot, broad hips over the wheels, one thin light bar across the whole tail
+     * (brighter when braking, amber at the end on the side of a turn), and a dark diffuser. No badge.
+     */
+    private fun drawCarRear(canvas: Canvas, cx: Float, bottom: Float, carW: Float, blink: Int = 0) {
+        val u = carW
+        fun x(f: Float) = cx + u * f
+        fun y(f: Float) = bottom - u * f
+        // At night, the headlights on the road ahead.
+        if (dark) {
+            carPaint.shader = linear(0f, y(1.6f), 0f, y(.7f), 0x00FFF4D6, 0x33FFF4D6)
+            path.reset()
+            path.moveTo(x(-.3f), y(.62f)); path.lineTo(x(-.55f), y(1.6f)); path.lineTo(x(.55f), y(1.6f)); path.lineTo(x(.3f), y(.62f))
+            path.close()
+            canvas.drawPath(path, carPaint)
+        }
+        // The shadow, then the tyres showing under the hips.
+        carPaint.shader = radial(cx, bottom, u * .7f, 0x99000000.toInt(), 0)
+        rect.set(x(-.62f), y(.08f), x(.62f), y(-.1f))
+        canvas.drawOval(rect, carPaint)
+        carPaint.shader = null
+        carPaint.color = 0xFF0B0E13.toInt()
+        for (side in floatArrayOf(-1f, 1f)) {
+            rect.set(x(side * .44f - .075f), y(.13f), x(side * .44f + .075f), y(0f))
+            canvas.drawRoundRect(rect, u * .03f, u * .03f, carPaint)
+        }
+        // The body: wide at the hips, narrowing to the shoulders.
+        val body = bodyColor
+        // Low and wide: the hips swell over the wheels, the boot deck narrows to the glass.
+        path.reset()
+        path.moveTo(x(-.46f), y(.05f))
+        path.cubicTo(x(-.55f), y(.1f), x(-.55f), y(.28f), x(-.49f), y(.34f))
+        path.cubicTo(x(-.44f), y(.4f), x(-.4f), y(.42f), x(-.36f), y(.43f))
+        path.lineTo(x(.36f), y(.43f))
+        path.cubicTo(x(.4f), y(.42f), x(.44f), y(.4f), x(.49f), y(.34f))
+        path.cubicTo(x(.55f), y(.28f), x(.55f), y(.1f), x(.46f), y(.05f))
+        path.close()
+        carPaint.shader = linear(0f, y(.43f), 0f, y(.04f), shadeKeep(body, .22f), shadeKeep(body, -.32f))
+        canvas.drawPath(path, carPaint)
+        // The light along the shoulders, where the boot deck turns down to the tail.
+        carPaint.shader = linear(0f, y(.43f), 0f, y(.34f), 0x59FFFFFF, 0x00FFFFFF)
+        rect.set(x(-.44f), y(.43f), x(.44f), y(.35f))
+        canvas.drawRoundRect(rect, u * .06f, u * .06f, carPaint)
+        carPaint.shader = null
+        // The glass: a low dome, the rear window running into the glass roof.
+        path.reset()
+        path.moveTo(x(-.37f), y(.425f))
+        path.cubicTo(x(-.35f), y(.54f), x(-.27f), y(.63f), x(-.15f), y(.65f))
+        path.lineTo(x(.15f), y(.65f))
+        path.cubicTo(x(.27f), y(.63f), x(.35f), y(.54f), x(.37f), y(.425f))
+        path.close()
+        carPaint.shader = linear(0f, y(.65f), 0f, y(.43f), 0xFF33405A.toInt(), 0xFF090C14.toInt())
+        canvas.drawPath(path, carPaint)
+        // A reflection sweeping across the glass.
+        carPaint.shader = linear(x(-.3f), 0f, x(.25f), 0f, 0x00FFFFFF, 0x38FFFFFF)
+        path.reset()
+        path.moveTo(x(-.24f), y(.6f)); path.lineTo(x(.1f), y(.62f)); path.lineTo(x(.02f), y(.57f)); path.lineTo(x(-.28f), y(.55f))
+        path.close()
+        canvas.drawPath(path, carPaint)
+        carPaint.shader = null
+        // The light bar across the whole tail, with its glow.
+        val braking = this.braking && shown > 3f
+        val bar = if (braking) 0xFFFF2A2A.toInt() else 0xFFE0323A.toInt()
+        carPaint.shader = linear(0f, y(.42f), 0f, y(.3f), ColorUtils.setAlphaComponent(bar, if (braking) 0x88 else 0x44), 0)
+        rect.set(x(-.52f), y(.36f), x(.52f), y(.24f))
+        canvas.drawRect(rect, carPaint)
+        carPaint.shader = null
+        carPaint.color = bar
+        rect.set(x(-.48f), y(.32f), x(.48f), y(.32f) + (if (braking) 3.2f else 2.2f) * density)
+        canvas.drawRoundRect(rect, density, density, carPaint)
+        if (blink != 0) {
+            carPaint.color = 0xFFFFB020.toInt()
+            val from = if (blink < 0) -.48f else .32f
+            rect.set(x(from), y(.32f), x(from + .16f), y(.32f) + 2.6f * density)
+            canvas.drawRoundRect(rect, density, density, carPaint)
+        }
+        // The diffuser between the wheels.
+        carPaint.color = 0xE6101318.toInt()
+        rect.set(x(-.3f), y(.11f), x(.3f), y(.05f))
+        canvas.drawRoundRect(rect, u * .02f, u * .02f, carPaint)
+    }
+
+    /** [color] lighter (positive [amount]) or darker (negative), keeping its alpha. */
+    private fun shadeKeep(color: Int, amount: Float): Int =
+        if (amount >= 0) ColorUtils.blendARGB(color, Color.WHITE, amount) else ColorUtils.blendARGB(color, Color.BLACK, -amount)
 
     /**
      * The car from behind, drawn low and wide like a recent saloon: a glass roof flowing into the rear window, broad

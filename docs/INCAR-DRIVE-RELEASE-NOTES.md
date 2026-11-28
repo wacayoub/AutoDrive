@@ -11,6 +11,7 @@ Incar Drive 1.0.32 — écran d’accueil pour l’Incarlink (Android 11 à 13, 
 - Cabine : onglets « Accueil · Lecteur · Applis » dans la carte musique ; « Applis » liste les applis de musique et radio du boîtier (un appui relance la dernière écoute).
 - Cabine : ligne de progression sous le mini-lecteur du dock.
 - Réglage « Cabine toujours sombre (comme le SU7) » : écran sombre et cartes bleu nuit même de jour.
+- Cabine : nouvelle voiture façon berline électrique (basse et large, vitre en dôme, barre de feux sur toute la largeur, sans logo) et trajectoire façon conduite assistée : halo de la largeur de la voie, bande lumineuse au centre et chevrons qui avancent plus vite avec la vitesse.
 - Cabine : par fort soleil (soleil haut et ciel dégagé), la route de gauche fonce encore et ses lignes s’épaississent.
 - Cabine : boutons « Maison » et « Travail » sous la barre de recherche de la carte (appui long pour changer l’adresse).
 - Cabine : le micro de la barre de recherche lance la dictée Android ; la destination dite part dans Maps ou Waze. Sans dictée sur le boîtier, la saisie au clavier s’ouvre.
