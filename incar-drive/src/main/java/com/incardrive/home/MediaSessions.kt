@@ -122,7 +122,8 @@ internal class MediaSessions(context: Context, private val changed: () -> Unit) 
         val favorites = playback?.customActions.orEmpty().filter {
             // Render only actions the provider explicitly labels as favorites.
             val label = it.name.toString()
-            label.contains("favorite", ignoreCase = true) || label.contains("favourite", ignoreCase = true)
+            FAVORITE_WORDS.any { word -> label.contains(word, ignoreCase = true) } &&
+                NOT_FAVORITE_WORDS.none { word -> label.contains(word, ignoreCase = true) }
         }.map { it.action to it.name.toString() }
         // Radio Maroc & Coran's programme guide, from its session extras (only for its own session).
         val extras = if (current.packageName == RADIO) runCatching { current.extras }.getOrNull() else null
@@ -144,6 +145,10 @@ internal class MediaSessions(context: Context, private val changed: () -> Unit) 
 
     private companion object {
         const val RADIO = "com.autodrive.radiomaroc"
+        /** The words of a « favourite » key: Spotify's « Add to Liked Songs », YouTube Music's « J'aime » / « Like ». */
+        val FAVORITE_WORDS = listOf("favorite", "favourite", "favori", "like", "j'aime", "j’aime", "liked", "heart")
+        /** Their opposites, never shown as the heart: « Dislike », « Je n'aime pas », « Thumbs down ». */
+        val NOT_FAVORITE_WORDS = listOf("dislike", "n'aime", "n’aime", "thumbs down", "unlike")
     }
 
     fun command(action: Long): Boolean {

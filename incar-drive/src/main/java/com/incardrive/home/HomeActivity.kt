@@ -2488,7 +2488,7 @@ class HomeActivity : Activity() {
                 RadioMotion.pressScale(this, .97f)
             }, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(6) })
         }, LinearLayout.LayoutParams(-1, dp(86)))
-        addView(caps("Dernières radios  ›", text), wrap().apply { topMargin = dp(9); marginStart = dp(1) })
+        addView(caps("Récents  ›", text), wrap().apply { topMargin = dp(9); marginStart = dp(1) })
         recentGrid = column()
         addView(recentGrid, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(5) })
         // The small player at the foot, as in the reference: a tap opens the large one.
@@ -3474,7 +3474,8 @@ class HomeActivity : Activity() {
         shownPage = Page.HOME
         tripValues = null
         if (::updatesUi.isInitialized) updatesUi.observe(null)
-        if (::greeting.isInitialized) greeting.visibility = View.VISIBLE
+        // Cabine keeps its greeting hidden: the speed has that corner.
+        if (::greeting.isInitialized && !cabin) greeting.visibility = View.VISIBLE
         renderTurnIsland()
         if (panelHost.visibility != View.VISIBLE) return
         panelHost.animate().alpha(0f).translationY(dp(12).toFloat()).setDuration(150).withEndAction {

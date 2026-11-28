@@ -40,14 +40,17 @@ internal class RecentMedia(context: Context) {
         val wanted = Item(source, title, "", look, mediaId.orEmpty())
         val existing = items.firstOrNull { same(it, wanted) }
         if (existing != null && items.first() == existing) return false
-        val file = existing?.file ?: "cover_${System.currentTimeMillis()}.png"
-        if (existing == null) runCatching {
+        // A new cover for the same thing (another programme's picture, another track under one id): saved again.
+        val fresh = existing == null || existing.look != look
+        val file = existing?.file?.takeIf { !fresh } ?: "cover_${System.currentTimeMillis()}.png"
+        if (fresh) runCatching {
             val small = Bitmap.createScaledBitmap(artwork, SIZE, SIZE, true)
             File(folder, file).outputStream().use { small.compress(Bitmap.CompressFormat.PNG, 90, it) }
             covers[file] = small
         }.onFailure { return false }
         val (kept, dropped) = merge(items, Item(source, title, file, look, mediaId.orEmpty()))
         dropped.forEach { File(folder, it.file).delete(); covers.remove(it.file) }
+        if (existing != null && existing.file != file) { File(folder, existing.file).delete(); covers.remove(existing.file) }
         items = kept
         prefs.edit().putString(KEY, encode(kept)).apply()
         return true
