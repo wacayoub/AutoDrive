@@ -1391,7 +1391,8 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         for (i in steps downTo 0) { val y = horizon + (h - horizon) * i / steps; path.lineTo(mid(y) + half(y), y) }
         path.close()
         roadPaint.shader = if (dark) linear(0f, horizon, 0f, h, 0x00283040, 0xFF283040.toInt())
-            else linear(0f, horizon, 0f, h, 0x00C9D2DE, 0xFFC9D2DE.toInt())
+            // By day, an asphalt dark enough for the white lines to read in full sun.
+            else linear(0f, horizon, 0f, h, 0x339AA6B6, 0xFF8E9AAB.toInt())
         canvas.drawPath(path, roadPaint)
         roadPaint.shader = null
         // The carpet ahead in the car's lane: blue, or the traffic's colours by distance.
@@ -1404,7 +1405,7 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
             for (i in 0..n) { val y = y0 + (y1 - y0) * i / n; val x = mid(y) - half(y) / 3f * .8f; if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
             for (i in n downTo 0) { val y = y0 + (y1 - y0) * i / n; path.lineTo(mid(y) + half(y) / 3f * .8f, y) }
             path.close()
-            roadPaint.shader = linear(0f, y0, 0f, at(160f), ColorUtils.setAlphaComponent(color, 0xA6), ColorUtils.setAlphaComponent(color, 0x0D))
+            roadPaint.shader = linear(0f, y0, 0f, at(160f), ColorUtils.setAlphaComponent(color, 0xD9), ColorUtils.setAlphaComponent(color, 0x1A))
             canvas.drawPath(path, roadPaint)
             roadPaint.shader = null
         }
@@ -1427,8 +1428,8 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
             for (i in 0 until n) {
                 val ya = y0 + (y1 - y0) * i / n
                 val yb = y0 + (y1 - y0) * (i + 1) / n
-                markPaint.color = ColorUtils.setAlphaComponent(line, (Color.alpha(line) * (.15f + .85f * share(ya))).toInt())
-                markPaint.strokeWidth = (.6f + 2.6f * share(ya)) * density
+                markPaint.color = ColorUtils.setAlphaComponent(line, (Color.alpha(line) * (.35f + .65f * share(ya))).toInt())
+                markPaint.strokeWidth = (.9f + 3.2f * share(ya)) * density
                 canvas.drawLine(mid(ya) + f * half(ya), ya, mid(yb) + f * half(yb), yb, markPaint)
             }
         }
@@ -1454,7 +1455,7 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         textPaint.typeface = Fonts.get(700)
         textPaint.textSize = 9 * density
         textPaint.textAlign = Paint.Align.LEFT
-        textPaint.color = ColorUtils.setAlphaComponent(ink, 0x8C)
+        textPaint.color = ColorUtils.setAlphaComponent(ink, 0xCC)
         for (meters in intArrayOf(50, 100)) {
             val y = at(meters.toFloat())
             canvas.drawText("$meters m", minOf(mid(y) + half(y) + 5 * density, w - 30 * density), y + 3 * density, textPaint)
