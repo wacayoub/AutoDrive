@@ -1359,6 +1359,10 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         roadPaint.shader = null
     }
 
+    /** A high sun in a clear sky (over 35°, clear or a few clouds), when the screen fights the glare. */
+    private val glare get() = !dark && elevation > 35f &&
+        (weather == com.autodrive.radiomaroc.WeatherCondition.CLEAR || weather == com.autodrive.radiomaroc.WeatherCondition.PARTLY_CLOUDY)
+
     private val stoppedFade: Float get() = if (stoppedSince == 0L) 0f
         else ((android.os.SystemClock.elapsedRealtime() - stoppedSince - 5_000) / 800f).coerceIn(0f, 1f)
 
@@ -1391,7 +1395,8 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         for (i in steps downTo 0) { val y = horizon + (h - horizon) * i / steps; path.lineTo(mid(y) + half(y), y) }
         path.close()
         roadPaint.shader = if (dark) linear(0f, horizon, 0f, h, 0x00283040, 0xFF283040.toInt())
-            // By day, an asphalt dark enough for the white lines to read in full sun.
+            // By day, an asphalt dark enough for the white lines to read in full sun; darker still in a high clear sun.
+            else if (glare) linear(0f, horizon, 0f, h, 0x4D7E8A9C, 0xFF6F7B8D.toInt())
             else linear(0f, horizon, 0f, h, 0x339AA6B6, 0xFF8E9AAB.toInt())
         canvas.drawPath(path, roadPaint)
         roadPaint.shader = null
@@ -1429,7 +1434,7 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
                 val ya = y0 + (y1 - y0) * i / n
                 val yb = y0 + (y1 - y0) * (i + 1) / n
                 markPaint.color = ColorUtils.setAlphaComponent(line, (Color.alpha(line) * (.35f + .65f * share(ya))).toInt())
-                markPaint.strokeWidth = (.9f + 3.2f * share(ya)) * density
+                markPaint.strokeWidth = (.9f + 3.2f * share(ya)) * density * if (glare) 1.3f else 1f
                 canvas.drawLine(mid(ya) + f * half(ya), ya, mid(yb) + f * half(yb), yb, markPaint)
             }
         }

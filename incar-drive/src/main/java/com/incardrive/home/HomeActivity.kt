@@ -84,7 +84,9 @@ import java.util.Locale
  */
 class HomeActivity : Activity() {
     private enum class Appearance(val label: String, val night: Int?) {
-        SYSTEM("Système", null), DAY("Jour", Configuration.UI_MODE_NIGHT_NO), NIGHT("Nuit", Configuration.UI_MODE_NIGHT_YES);
+        SYSTEM("Système", null), DAY("Jour", Configuration.UI_MODE_NIGHT_NO), NIGHT("Nuit", Configuration.UI_MODE_NIGHT_YES),
+        /** Night from sunset to sunrise in the driver's city, worked out from the sun's position. */
+        SUN("Soleil", null);
 
         companion object {
             fun restore(prefs: SharedPreferences) = entries.firstOrNull { it.name == prefs.getString(APPEARANCE, null) } ?: SYSTEM
@@ -240,8 +242,9 @@ class HomeActivity : Activity() {
     private val iconColors = HashMap<ComponentName, Int?>()
 
     override fun attachBaseContext(newBase: Context) {
-        val appearance = Appearance.restore(newBase.getSharedPreferences(PREFS, MODE_PRIVATE))
-        val night = appearance.night ?: if (systemNight(newBase) ?: false)
+        val saved = newBase.getSharedPreferences(PREFS, MODE_PRIVATE)
+        val appearance = Appearance.restore(saved)
+        val night = appearance.night ?: if (if (appearance == Appearance.SUN) sunNight(saved) else systemNight(newBase) ?: false)
             Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
         val type = newBase.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
         super.attachBaseContext(newBase.createConfigurationContext(Configuration().apply { uiMode = type or night }))
@@ -394,6 +397,11 @@ class HomeActivity : Activity() {
             return
         }
         if (carLogo.onResult(requestCode, resultCode, data)) return
+        if (requestCode == REQUEST_VOICE) {
+            val said = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+            if (resultCode == RESULT_OK && !said.isNullOrEmpty() && !navigation.goTo(said)) navMissing()
+            return
+        }
         if (!widgets.onResult(requestCode, resultCode) && !mapWidget.onResult(requestCode, resultCode)) {
             super.onActivityResult(requestCode, resultCode, data)
         }
@@ -547,7 +555,8 @@ class HomeActivity : Activity() {
                     // The turning about the vertical, whatever way the screen is mounted: the rotation along « up »
                     // (the gravity sensor points up), counter-clockwise positive; the heading turns clockwise.
                     val up = (event.values[0] * gravity[0] + event.values[1] * gravity[1] + event.values[2] * gravity[2]) / norm
-                    roadGauge?.turnRate(-Math.toDegrees(up.toDouble()).toFloat())
+                    val sign = if (prefs.getBoolean(INVERT_TURNS, false)) -1f else 1f
+                    roadGauge?.turnRate(-sign * Math.toDegrees(up.toDouble()).toFloat())
                 } else for (i in 0..2) gravity[i] += (event.values[i] - gravity[i]) * .1f
             }
             override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) = Unit
@@ -583,8 +592,9 @@ class HomeActivity : Activity() {
      * alone while open; the switch then happens when they close.
      */
     private fun followSystemTheme() {
-        if (Appearance.restore(prefs) != Appearance.SYSTEM || shownPage != Page.HOME || isFinishing || isDestroyed) return
-        val wanted = systemNight(applicationContext) ?: return
+        val appearance = Appearance.restore(prefs)
+        if ((appearance != Appearance.SYSTEM && appearance != Appearance.SUN) || shownPage != Page.HOME || isFinishing || isDestroyed) return
+        val wanted = (if (appearance == Appearance.SUN) sunNight(prefs) else systemNight(applicationContext)) ?: return
         if (wanted != night) recreate()
     }
 
@@ -593,6 +603,13 @@ class HomeActivity : Activity() {
      * was built (or 1970) until the network or the GPS sets it, which read as night for a moment. Until then: day,
      * and the screen turns to night by itself as soon as the clock is set and says so.
      */
+    /** Night while the sun is below the horizon in the driver's city; day while the clock cannot be believed yet. */
+    private fun sunNight(saved: SharedPreferences): Boolean {
+        if (System.currentTimeMillis() < CLOCK_FLOOR) return false
+        val city = RadioCity.restore(saved.getString(CITY, null))
+        return SunPosition.at(Instant.now(), city.latitude, city.longitude).elevation < -0.8
+    }
+
     private fun systemNight(context: Context): Boolean? {
         val installed = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
         if (System.currentTimeMillis() < maxOf(installed, CLOCK_FLOOR)) return false
@@ -2380,10 +2397,50 @@ class HomeActivity : Activity() {
                 setImageResource(R.drawable.ic_home_mic)
                 imageTintList = ColorStateList.valueOf(text)
                 setPadding(dp(5), dp(5), dp(5), dp(5))
+                background = pressable(null, 14)
+                contentDescription = "Dicter une destination"
+                setOnClickListener { dictateDestination() }
             }, LinearLayout.LayoutParams(dp(28), dp(28)))
             contentDescription = "Rechercher une destination"
             setOnClickListener { askDestination() }
         }, FrameLayout.LayoutParams(-1, dp(36), Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
+        // Home and work one tap away, under the bar; a long press changes the address.
+        addView(row().apply {
+            Place.entries.forEach { place ->
+                addView(row().apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(9), 0, dp(10), 0)
+                    background = pressable(GradientDrawable().apply {
+                        cornerRadius = dp(13).toFloat()
+                        setColor(if (night) 0xF02A303A.toInt() else 0xF7FFFFFF.toInt())
+                    }, 13)
+                    elevation = dp(3).toFloat()
+                    addView(ImageView(context).apply {
+                        setImageResource(place.icon)
+                        imageTintList = ColorStateList.valueOf(studioBlue)
+                    }, LinearLayout.LayoutParams(dp(14), dp(14)))
+                    addView(label(place.label, 11, text, 700), wrap().apply { marginStart = dp(5) })
+                    contentDescription = "Aller à ${place.label}"
+                    setOnClickListener { goTo(place) }
+                    setOnLongClickListener { editPlace(place); true }
+                }, LinearLayout.LayoutParams(-2, dp(26)).apply { marginEnd = dp(6) })
+            }
+        }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(10), dp(50), 0, 0) })
+    }
+
+    /** Android's own speech input for a destination; then the navigation app guides there. */
+    @Suppress("DEPRECATION")
+    private fun dictateDestination() {
+        val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Où allez-vous ?")
+        if (intent.resolveActivity(packageManager) == null) {
+            Toast.makeText(this, "Pas de dictée sur ce boîtier : tape l’adresse", Toast.LENGTH_SHORT).show()
+            askDestination()
+            return
+        }
+        runCatching { startActivityForResult(intent, REQUEST_VOICE) }.onFailure { askDestination() }
     }
 
     /** Called every minute and on new weather: the sun moves, so the sky follows it. */
@@ -3169,9 +3226,16 @@ class HomeActivity : Activity() {
                 { when (it) { STUDIO -> "Studio"; CABIN -> "Cabine"; else -> "Classique" } }, { null }) {
                 prefs.edit().putString(LOOK, it).apply()
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-            addView(label("Studio : route à gauche, carte, média. Cabine : voiture vue de dessus, carte avec recherche, grand lecteur.",
+            addView(label("Studio : route à gauche, carte, média. Cabine : conduite assistée, carte avec recherche, grand lecteur.",
                 12, muted).apply { maxLines = 2 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
             if (cabin) {
+                addView(caps("Virages de la route (gyroscope)"), wrap().apply { topMargin = dp(14) })
+                addView(choices(listOf(false, true), prefs.getBoolean(INVERT_TURNS, false),
+                    { if (it) "Inversés" else "Normaux" }, { null }) {
+                    prefs.edit().putBoolean(INVERT_TURNS, it).apply()
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                addView(label("Si la route de gauche se courbe du mauvais côté dans les virages, choisis « Inversés ».",
+                    12, muted).apply { maxLines = 2 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
                 addView(caps("Fond de la Cabine"), wrap().apply { topMargin = dp(14) })
                 addView(choices(listOf(SOFT, WALLPAPER), if (cabinWallpaper) WALLPAPER else SOFT,
                     { if (it == WALLPAPER) "Fond d’écran Android" else "Dégradé doux" }, { null }) {
@@ -3654,6 +3718,8 @@ class HomeActivity : Activity() {
         const val STUDIO = "studio"
         const val CABIN = "cabin"
         const val CABIN_BACK = "cabin_back"
+        const val INVERT_TURNS = "invert_turns"
+        const val REQUEST_VOICE = 4711
         const val SOFT = "soft"
         const val WALLPAPER = "wallpaper"
         // Height of the navigation foot of the driving card, in dp.
