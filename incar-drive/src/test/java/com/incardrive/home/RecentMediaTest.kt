@@ -31,4 +31,14 @@ class RecentMediaTest {
         assertEquals("com.google.android.youtube", back.first().source)
         assertEquals(emptyList<RecentMedia.Item>(), RecentMedia.decode("abîmé"))
     }
+
+    @Test
+    fun oneStationLogoCountsOnce() {
+        val first = RecentMedia.Item("radio", "Chanson 1", "a.png", "logo")
+        val second = RecentMedia.Item("radio", "Chanson 2", "b.png", "logo")
+        val (kept, dropped) = RecentMedia.merge(listOf(first), second)
+        assertEquals(listOf(second), kept)
+        assertEquals(emptyList<RecentMedia.Item>(), dropped)
+        assertEquals(listOf(second), RecentMedia.decode(RecentMedia.encode(kept)))
+    }
 }

@@ -575,6 +575,8 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
 
     override fun setSpeed(value: Int?) {
         braking = value != null && speed != null && value <= speed!! - 3
+        // Stopped: counted from the speed itself, since no frame is drawn while the car stands still.
+        if ((value ?: 0) < 1) { if (stoppedSince == 0L) stoppedSince = android.os.SystemClock.elapsedRealtime() } else stoppedSince = 0L
         speed = value
         easing?.cancel()
         easing = ValueAnimator.ofFloat(shown, (value ?: 0).toFloat()).apply {
@@ -657,7 +659,6 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
             if (seconds < 1.5f) flowPhase = (flowPhase + seconds * (.55f + shown / 110f)) % 1f
             // Only over short gaps: after a pause in drawing (another app in front) the app's own value is kept.
             if (seconds < 1.5f) travelled += shown / 3.6f * seconds
-            if (shown < 1f) { if (stoppedSince == 0L) stoppedSince = android.os.SystemClock.elapsedRealtime() } else stoppedSince = 0L
             if (seconds < 1.5f) {
                 rolled = (rolled + shown / 3.6f * seconds) % 1000f
                 // A heading not renewed for three seconds: the road straightens again.
@@ -808,7 +809,12 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
             unitPaint.textSize = 10 * density
             canvas.drawText("KM/H", cx, baseline + 13 * density, unitPaint)
         } else drawPill(canvas, turn, arriving)
-        traffic?.let { drawTraffic(canvas, it, w, if (guiding) 54 * density else horizon + 8 * density, !guiding) }
+        // Cabine: under the speed (and « À l'arrêt »), off the road.
+        traffic?.let { drawTraffic(canvas, it, w, when {
+            guiding -> 54 * density
+            vehicle && flat -> baseline + 24 * density
+            else -> horizon + 8 * density
+        }, !guiding && !(vehicle && flat)) }
         if (footer > 0f) canvas.restore()
 
         when {

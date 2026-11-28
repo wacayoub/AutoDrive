@@ -2505,7 +2505,11 @@ class HomeActivity : Activity() {
             val near = roadLimits.nearby(fix.latitude, fix.longitude, 350.0)
             val local = CabinRoads.localize(near.map { it.points }, fix.latitude, fix.longitude)
             val own = road?.let { CabinRoads.localize(listOf(it.points), fix.latitude, fix.longitude).firstOrNull() }
-            view.surroundings(local, own, bearing ?: heldBearing.takeIf { now - heldBearingAt < 10 * 60_000L }, kmh)
+            // Standing still since the start, the GPS gives no heading: the last one driven, kept on the head unit,
+            // so the real streets show at once; north up when none was ever known.
+            val known = bearing ?: heldBearing.takeIf { now - heldBearingAt < 10 * 60_000L }
+            if (bearing != null && kotlin.math.abs(bearing - prefs.getInt(LAST_HEADING, -999)) >= 5) prefs.edit().putInt(LAST_HEADING, bearing).apply()
+            view.surroundings(local, own, known ?: prefs.getInt(LAST_HEADING, 0), kmh)
         }
         if (roadGauge != null) {
             // Stopped in a jam the GPS gives no heading: the last one while moving still says which way is ahead.
@@ -3647,6 +3651,7 @@ class HomeActivity : Activity() {
         const val STUDIO = "studio"
         const val CABIN = "cabin"
         const val CABIN_BACK = "cabin_back"
+        const val LAST_HEADING = "last_heading"
         const val SOFT = "soft"
         const val WALLPAPER = "wallpaper"
         // Height of the navigation foot of the driving card, in dp.

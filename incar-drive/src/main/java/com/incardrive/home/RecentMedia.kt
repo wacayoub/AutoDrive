@@ -10,7 +10,8 @@ import java.io.File
  * played it. Kept in the app's own files, nothing leaves the head unit.
  */
 internal class RecentMedia(context: Context) {
-    data class Item(val source: String, val title: String, val file: String)
+    /** One thing played; [look] is a fingerprint of its cover, so a radio's songs under one logo count once. */
+    data class Item(val source: String, val title: String, val file: String, val look: String = "")
 
     private val folder = File(context.filesDir, "recent_media").apply { mkdirs() }
     private val prefs = context.getSharedPreferences(HomeActivity.PREFS, Context.MODE_PRIVATE)
@@ -18,9 +19,23 @@ internal class RecentMedia(context: Context) {
         private set
     private val covers = HashMap<String, Bitmap?>()
 
+    init {
+        // Lists kept before 1.0.30 have no fingerprints: worked out from the covers on the head unit, then the copies
+        // of one cover (a radio's songs under its logo) folded into one.
+        if (items.any { it.look.isEmpty() }) {
+            val looked = items.map { item -> if (item.look.isNotEmpty()) item else item.copy(look = cover(item)?.let(::fingerprint).orEmpty()) }
+            val kept = ArrayList<Item>()
+            looked.forEach { item -> if (kept.none { same(it, item) }) kept += item else File(folder, item.file).delete() }
+            items = kept
+            prefs.edit().putString(KEY, encode(kept)).apply()
+        }
+    }
+
     /** Remembers [title] from [source] with its [artwork]; true when the list changed. */
     fun add(source: String, title: String, artwork: Bitmap): Boolean {
-        val existing = items.firstOrNull { it.source == source && it.title == title }
+        val look = fingerprint(artwork)
+        val wanted = Item(source, title, "", look)
+        val existing = items.firstOrNull { same(it, wanted) }
         if (existing != null && items.first() == existing) return false
         val file = existing?.file ?: "cover_${System.currentTimeMillis()}.png"
         if (existing == null) runCatching {
@@ -28,7 +43,7 @@ internal class RecentMedia(context: Context) {
             File(folder, file).outputStream().use { small.compress(Bitmap.CompressFormat.PNG, 90, it) }
             covers[file] = small
         }.onFailure { return false }
-        val (kept, dropped) = merge(items, Item(source, title, file))
+        val (kept, dropped) = merge(items, Item(source, title, file, look))
         dropped.forEach { File(folder, it.file).delete(); covers.remove(it.file) }
         items = kept
         prefs.edit().putString(KEY, encode(kept)).apply()
@@ -44,15 +59,37 @@ internal class RecentMedia(context: Context) {
 
         /** [item] first, without its older copy, at most [MAX]; and the ones that fell off the end. */
         fun merge(list: List<Item>, item: Item): Pair<List<Item>, List<Item>> {
-            val all = listOf(item) + list.filterNot { it.source == item.source && it.title == item.title }
+            val all = listOf(item) + list.filterNot { same(it, item) }
             return all.take(MAX) to all.drop(MAX)
         }
 
-        fun encode(list: List<Item>) = list.joinToString("\n") { listOf(it.source, it.file, it.title.replace('\n', ' ').replace('\t', ' ')).joinToString("\t") }
+        /** The same thing played: one app, and the same title or the same cover (a station's logo for every song). */
+        fun same(a: Item, b: Item) = a.source == b.source && (a.title == b.title || (a.look.isNotEmpty() && a.look == b.look))
+
+        fun encode(list: List<Item>) = list.joinToString("\n") {
+            listOf(it.source, it.file, "#" + it.look, it.title.replace('\n', ' ').replace('\t', ' ')).joinToString("\t")
+        }
 
         fun decode(text: String?): List<Item> = text.orEmpty().split('\n').mapNotNull { line ->
-            val parts = line.split('\t', limit = 3)
-            if (parts.size == 3 && parts.all { it.isNotBlank() }) Item(parts[0], parts[2], parts[1]) else null
+            val parts = line.split('\t', limit = 4)
+            when {
+                // Since 1.0.30: with the cover's fingerprint, marked by « # ».
+                parts.size == 4 && parts[2].startsWith("#") && listOf(parts[0], parts[1], parts[3]).all { it.isNotBlank() } ->
+                    Item(parts[0], parts[3], parts[1], parts[2].removePrefix("#"))
+                parts.size == 3 && parts.all { it.isNotBlank() } -> Item(parts[0], parts[2], parts[1])
+                else -> null
+            }
         }
+
+        /** A coarse fingerprint of a cover: 8 × 8 pixels, each colour in 8 steps; the same logo gives the same one. */
+        fun fingerprint(artwork: Bitmap): String = runCatching {
+            val tiny = Bitmap.createScaledBitmap(artwork, 8, 8, true)
+            buildString {
+                for (y in 0 until 8) for (x in 0 until 8) {
+                    val c = tiny.getPixel(x, y)
+                    append((c shr 21) and 7).append((c shr 13) and 7).append((c shr 5) and 7)
+                }
+            }
+        }.getOrDefault("")
     }
 }
