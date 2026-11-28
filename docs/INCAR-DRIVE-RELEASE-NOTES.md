@@ -1,10 +1,12 @@
-Incar Drive 1.0.30 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.31 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Mises à jour, ou la proposition automatique.
 
 **Changements**
+- Cabine : la carte de gauche devient un écran de conduite assistée : la voiture vue de derrière dans la voie du milieu, trois voies en perspective, un tapis de lumière devant la voiture (bleu, ou vert, orange et rouge selon le trafic), des marquages qui défilent à la vraie vitesse et une route qui se courbe dans les virages (direction GPS, gyroscope du boîtier s’il en a un) ou avant un virage du guidage. La flèche du virage, la limitation, le radar et des repères 50 m / 100 m sont posés sur la route. La vue des rues vue de dessus est retirée.
+
+Comprend aussi la 1.0.30 :
 - Cabine : à l’arrêt, la route s’estompe et « À l’arrêt » s’affiche bien (en 1.0.29 ce mode ne se déclenchait pas dans la voiture).
-- Cabine : les vraies rues s’affichent dès le démarrage, sans attendre de rouler : le dernier sens de marche est gardé sur le boîtier.
 - Cabine : la pastille du trafic (« Ralenti à 2 km… ») passe sous la vitesse, elle ne cache plus la route.
 - Récents : une radio ne remplit plus toutes les cases avec son logo ; les titres sous la même pochette comptent une fois (les doublons déjà gardés sont regroupés).
 

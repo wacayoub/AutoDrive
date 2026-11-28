@@ -161,74 +161,16 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
     private var steer = 0f
     private var rolled = 0f
 
-    // Cabine with the real roads: the OpenStreetMap roads around the car (metres east, north of the last fix), the one
-    // the car is on from the car onwards, when that fix came and how fast the car went, and the heading shown, which
-    // turns smoothly between fixes (with the gyroscope when the head unit has one).
-    private var nearRoads = Path()
-    private var hasRoads = false
-    private var ownLine: FloatArray? = null
-    private var ownRoad = Path()
-    private var fixAt = 0L
-    private var fixSpeed = 0f
-    private var gpsHeading: Float? = null
-    private var gpsRate = 0f
-    private var headingShown = 0f
-    private var headingKnown = false
-    private var gyroRate: Float? = null
-    private var gyroAt = 0L
-    private val world = android.graphics.Matrix()
-    private val mapPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
-    }
-    private val point = FloatArray(2)
     // When the car stopped (0 while it moves): after a few seconds the road fades and « À l'arrêt » shows.
     private var stoppedSince = 0L
     // Where the car is drawn across the card this frame.
     private var carX = 0f
 
-    /**
-     * Cabine: the roads around the car at each fix, in metres east and north of it ([roads]), the road it is on
-     * ([own], null when unknown), its heading and speed. With no roads (no map kept yet, or offline) the drawn road
-     * that bends with the car's turning stays.
-     */
-    fun surroundings(roads: List<FloatArray>, own: FloatArray?, heading: Int?, kmh: Int?) {
-        fixAt = android.os.SystemClock.elapsedRealtime()
-        fixSpeed = (kmh ?: 0) / 3.6f
-        heading?.let { gpsHeading = it.toFloat() }
-        nearRoads = Path().also { path -> roads.forEach { addLine(path, it) } }
-        hasRoads = roads.isNotEmpty()
-        val bearing = gpsHeading
-        ownLine = if (own != null && bearing != null) CabinRoads.ahead(own, bearing) else null
-        ownRoad = Path().also { path -> own?.let { addLine(path, it) } }
-        invalidate()
-    }
-
-    /** The head unit's own turning, in degrees a second clockwise seen from above, from its gyroscope. */
+    /** The head unit's own turning, in degrees a second clockwise seen from above, from its gyroscope: the road
+     * bends as the car turns, without waiting for the next GPS heading. */
     fun turnRate(degreesPerSecond: Float) {
-        gyroRate = degreesPerSecond
-        gyroAt = android.os.SystemClock.elapsedRealtime()
-    }
-
-    /**
-     * The heading shown moves towards the GPS heading, carried on between fixes by the gyroscope's turning, or by the
-     * turning seen between the last two GPS headings, so a corner shows as it is driven and not a second later.
-     */
-    private fun updateHeading(seconds: Float) {
-        val gps = gpsHeading ?: return
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (!headingKnown) { headingShown = gps; headingKnown = true; return }
-        val gyro = gyroRate?.takeIf { now - gyroAt < 500 }
-        val age = ((now - bearingAt) / 1000f).coerceIn(0f, 1.5f)
-        val target = if (gyro != null) gps else gps + gpsRate * age
-        if (gyro != null) headingShown += gyro * seconds
-        headingShown += CabinRoads.angle(target - headingShown) * min(1f, seconds * if (gyro != null) .8f else 3f)
-        headingShown = (headingShown + 360f) % 360f
-    }
-
-    private fun addLine(path: Path, line: FloatArray) {
-        if (line.size < 4) return
-        path.moveTo(line[0], line[1])
-        for (i in 1 until line.size / 2) path.lineTo(line[i * 2], line[i * 2 + 1])
+        steerTarget = (degreesPerSecond / 15f).coerceIn(-1f, 1f)
+        bearingAt = android.os.SystemClock.elapsedRealtime()
     }
 
     /** Each GPS heading while moving (null when stopped or unsure): the road under the car bends as the car turns. */
@@ -239,7 +181,6 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         if (before != null && now > bearingAt) {
             val delta = ((bearing - before + 540) % 360) - 180
             val rate = delta * 1000f / (now - bearingAt)
-            gpsRate = rate.coerceIn(-40f, 40f)
             // About 15 degrees a second, a town corner, is a full bend.
             steerTarget = (rate / 15f).coerceIn(-1f, 1f)
         }
@@ -387,7 +328,7 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
                 Turn.RIGHT -> if (scene.slight) .5f else 1f
                 else -> 0f
             }
-            if (vehicle) { if (realRoads) drawRealRoads(canvas, w, h) else drawVehicleRoad(canvas, w, h, bend); drawVehicleExtras(canvas, w, h) } else drawRibbon(canvas, w, horizon, tone, bend)
+            if (vehicle) drawAssist(canvas, w, h, bend) else drawRibbon(canvas, w, horizon, tone, bend)
             return
         }
         when (scene.shape) {
@@ -624,8 +565,8 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
             guiding -> maxOf(h * .36f, baseline + 16 * density)
             else -> baseline + 20 * density
         }
-        carWidth = if (flat && vehicle) minOf(w * .2f, h * .14f, 56 * density) else if (flat) minOf(w * .2f, h * .14f, 52 * density) else min(w * .26f, 76 * density)
-        carBottom = if (flat && vehicle) h * .57f + carWidth * 1.025f else if (flat) h - 22 * density else h - 12 * density + 3 * density
+        carWidth = if (flat && vehicle) minOf(w * .34f, 88 * density) else if (flat) minOf(w * .2f, h * .14f, 52 * density) else min(w * .26f, 76 * density)
+        carBottom = if (flat && vehicle) h - 14 * density else if (flat) h - 22 * density else h - 12 * density + 3 * density
         val road = h - horizon
         // The sky outside above the horizon (this hour's sun, today's weather), then a soft glow where the road
         // meets it. Until the first sky is known: the theme's own.
@@ -664,7 +605,6 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
                 // A heading not renewed for three seconds: the road straightens again.
                 val target = if (android.os.SystemClock.elapsedRealtime() - bearingAt > 3000) 0f else steerTarget
                 steer += (target - steer) * min(1f, seconds * 1.6f)
-                updateHeading(seconds)
             }
         }
         lastFrame = now
@@ -768,15 +708,9 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         // Indicator on the side of a close turn, blinking.
         val blinkSide = if (bend && (liveMeters ?: 0) <= 300) (if (turn!!.turn == Turn.LEFT) -1 else 1) else 0
         val blinkOn = blinkSide != 0 && (System.nanoTime() / 450_000_000L) % 2L == 0L
-        if (flat && vehicle) {
-            // Cabine: the car in the right-hand lane, turned a little with the road.
-            val length = carWidth * 2.05f
-            val x = carX
-            canvas.save()
-            if (!realRoads) canvas.rotate(roadCurve * 9f, x, carBottom - length / 2f)
-            drawCarAbove(canvas, x, carBottom, carWidth, if (blinkOn) blinkSide else 0)
-            canvas.restore()
-        } else if (flat) drawCarAbove(canvas, cx, carBottom, carWidth, if (blinkOn) blinkSide else 0)
+        // Cabine: the car from behind in the middle lane, as on an assisted-driving screen.
+        if (flat && vehicle) drawCar(canvas, carX, carBottom, carWidth, if (blinkOn) blinkSide else 0)
+        else if (flat) drawCarAbove(canvas, cx, carBottom, carWidth, if (blinkOn) blinkSide else 0)
         else drawCar(canvas, cx, carBottom, carWidth, if (blinkOn) blinkSide else 0)
 
         // The speed.
@@ -826,9 +760,6 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
             // Cabine: the road fading out once stopped, then the minutes stopped.
             vehicle && flat && stoppedSince != 0L && isShown && windowVisibility == VISIBLE ->
                 postInvalidateDelayed(if (stoppedFade < 1f) 33 else 20_000)
-            // Cabine: the heading still settling after a turn.
-            vehicle && flat && realRoads && isShown && windowVisibility == VISIBLE &&
-                gpsHeading?.let { kotlin.math.abs(CabinRoads.angle(it - headingShown)) > .5f } == true -> postInvalidateOnAnimation()
             else -> lastFrame = 0L
         }
     }
@@ -1425,166 +1356,151 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         roadPaint.shader = if (dark) linear(0f, 0f, 0f, h, 0xD91E2636.toInt(), 0xD912161F.toInt())
             else linear(0f, 0f, 0f, h, 0xE0F6F8FC.toInt(), 0xE0DCE5F1.toInt())
         canvas.drawRect(0f, 0f, w, h, roadPaint)
-        // A faint floor ellipse where the car stands.
-        val length = carWidth * 2.05f
-        val middle = carBottom - length / 2f
-        carX = w / 2f + if (realRoads) carWidth * .36f else carWidth * .72f
-        val x = carX
-        rect.set(x - carWidth * 1.3f, middle - length * .62f, x + carWidth * 1.3f, middle + length * .62f)
-        roadPaint.shader = radial(x, middle, carWidth * 1.4f, if (dark) 0x22FFFFFF else 0x66FFFFFF, 0)
-        canvas.drawOval(rect, roadPaint)
         roadPaint.shader = null
     }
-
-    /** Cabine: the real roads are drawn while a fix with roads around it is fresh and the heading known. */
-    private val realRoads get() = vehicle && hasRoads && headingKnown &&
-        android.os.SystemClock.elapsedRealtime() - fixAt < 30_000
-
-    /** How far ahead the real-road view reaches above the car, in metres. */
-    private val viewMeters = 240f
 
     private val stoppedFade: Float get() = if (stoppedSince == 0L) 0f
         else ((android.os.SystemClock.elapsedRealtime() - stoppedSince - 5_000) / 800f).coerceIn(0f, 1f)
 
+    // The bend drawn this frame, -1 left to 1 right: a close turn of the guidance, else the car's own turning.
+    private var roadCurve = 0f
+
     /**
-     * Cabine: the real roads around the car, seen from above with the car's heading up: every road as a pale band,
-     * the car's own road wider with its centre marks, and the traffic ahead along it in its colours. Between two GPS
-     * fixes the car's place is carried on at its speed, so the roads glide instead of jumping once a second.
+     * Cabine: the road as an assisted-driving screen shows it. Three lanes in perspective on a pale ground, the car
+     * from behind in the middle one, and a carpet of light ahead of it in its lane: blue, or the traffic's colours
+     * stretch by stretch. The marks run at the car's real speed, and the road bends far ahead with the car's turning
+     * or towards a close turn of the guidance. The turn's arrow, the limit and the camera sit on the road at their
+     * distance; 50 and 100 metres are marked beside it.
      */
-    private fun drawRealRoads(canvas: Canvas, w: Float, h: Float) {
-        val length = carWidth * 2.05f
-        val carY = carBottom - length / 2f
-        val scale = carY / viewMeters
-        val age = ((android.os.SystemClock.elapsedRealtime() - fixAt) / 1000f).coerceIn(0f, 2f)
-        val (east, north) = CabinRoads.moved(headingShown, if (shown > 1f) fixSpeed else 0f, age)
-        world.reset()
-        world.postTranslate(-east, -north)
-        world.postScale(scale, -scale)
-        world.postRotate(-headingShown)
-        world.postTranslate(w / 2f, carY)
-        canvas.save()
-        canvas.concat(world)
-        val roadPx = carWidth * 1.3f
-        val sidePx = carWidth * .42f
-        val edge = if (dark) 0x59FFFFFF else 0xFFFFFFFF.toInt()
-        val asphalt = if (dark) 0xFF2C3444.toInt() else 0xFFC9D3E0.toInt()
-        // Edges first, then the asphalt over them, so crossings merge into one surface.
-        mapPaint.pathEffect = null
-        mapPaint.color = edge
-        mapPaint.strokeWidth = (sidePx + 3 * density) / scale
-        canvas.drawPath(nearRoads, mapPaint)
-        mapPaint.strokeWidth = (roadPx + 3 * density) / scale
-        canvas.drawPath(ownRoad, mapPaint)
-        mapPaint.color = asphalt
-        mapPaint.strokeWidth = sidePx / scale
-        canvas.drawPath(nearRoads, mapPaint)
-        mapPaint.strokeWidth = roadPx / scale
-        canvas.drawPath(ownRoad, mapPaint)
-        // The centre marks of the car's road, in metres: 6 painted, 8 empty.
-        mapPaint.color = if (dark) 0x99FFFFFF.toInt() else 0xE6FFFFFF.toInt()
-        mapPaint.strokeWidth = 2.2f * density / scale
-        mapPaint.strokeCap = Paint.Cap.BUTT
-        mapPaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f, 8f), 0f)
-        canvas.drawPath(ownRoad, mapPaint)
-        mapPaint.pathEffect = null
-        // The traffic ahead along the car's road, as a soft line in the middle of its lane.
-        val line = ownLine
-        if (line != null) {
-            val stretches = aheadFlow.ifEmpty { flow?.let { listOf(FlowStretch(0, 400, it)) } ?: emptyList() }
-            mapPaint.strokeCap = Paint.Cap.ROUND
-            mapPaint.strokeWidth = roadPx * .22f / scale
+    private fun drawAssist(canvas: Canvas, w: Float, h: Float, bend: Float) {
+        roadCurve = if (bend != 0f) bend * .8f else steer
+        val cx = w / 2f
+        val horizon = h * .27f
+        val nearHalf = w * .8f
+        val farHalf = w * .025f
+        fun share(y: Float) = ((y - horizon) / (h - horizon)).coerceIn(0f, 1f)
+        fun mid(y: Float): Float { val far = 1f - share(y); return cx + roadCurve * w * .5f * far * far }
+        fun half(y: Float) = farHalf + (nearHalf - farHalf) * share(y)
+        // Metres ahead of the car to a height on the card: half way up at 12 m, near the horizon at 150 m.
+        fun at(meters: Float): Float = horizon + (carBottom - horizon) * 12f / (12f + meters.coerceAtLeast(-6f))
+        carX = mid(carBottom)
+        // The ground, fading into the card towards the horizon.
+        path.reset()
+        val steps = 24
+        for (i in 0..steps) { val y = horizon + (h - horizon) * i / steps; if (i == 0) path.moveTo(mid(y) - half(y), y) else path.lineTo(mid(y) - half(y), y) }
+        for (i in steps downTo 0) { val y = horizon + (h - horizon) * i / steps; path.lineTo(mid(y) + half(y), y) }
+        path.close()
+        roadPaint.shader = if (dark) linear(0f, horizon, 0f, h, 0x00283040, 0xFF283040.toInt())
+            else linear(0f, horizon, 0f, h, 0x00C9D2DE, 0xFFC9D2DE.toInt())
+        canvas.drawPath(path, roadPaint)
+        roadPaint.shader = null
+        // The carpet ahead in the car's lane: blue, or the traffic's colours by distance.
+        fun carpet(from: Float, to: Float, color: Int) {
+            val y0 = at(from)
+            val y1 = at(to)
+            if (y0 - y1 < .5f) return
+            path.reset()
+            val n = 10
+            for (i in 0..n) { val y = y0 + (y1 - y0) * i / n; val x = mid(y) - half(y) / 3f * .8f; if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+            for (i in n downTo 0) { val y = y0 + (y1 - y0) * i / n; path.lineTo(mid(y) + half(y) / 3f * .8f, y) }
+            path.close()
+            roadPaint.shader = linear(0f, y0, 0f, at(160f), ColorUtils.setAlphaComponent(color, 0xA6), ColorUtils.setAlphaComponent(color, 0x0D))
+            canvas.drawPath(path, roadPaint)
+            roadPaint.shader = null
+        }
+        val stretches = aheadFlow.ifEmpty { flow?.let { listOf(FlowStretch(0, 400, it)) } ?: emptyList() }
+        if (stretches.isEmpty()) carpet(0f, 160f, guideColor)
+        else {
+            var shownTo = 0f
             for ((from, to, stretchFlow) in stretches) {
-                val part = CabinRoads.part(line, from.toFloat(), to.toFloat())
-                if (part.size < 4) continue
-                mapPaint.color = ColorUtils.setAlphaComponent(stretchFlow.color, 0xB3)
-                path.reset()
-                addLine(path, part)
-                canvas.drawPath(path, mapPaint)
+                if (from > 160) break
+                if (from > shownTo) carpet(shownTo, from.toFloat(), guideColor)
+                carpet(from.toFloat(), to.toFloat().coerceAtMost(160f), stretchFlow.color)
+                shownTo = to.toFloat()
+            }
+            if (shownTo < 160f) carpet(shownTo, 160f, guideColor)
+        }
+        // The lane lines: solid at the edges, dashed between the lanes, running down with the car.
+        val line = if (dark) 0xB3FFFFFF.toInt() else Color.WHITE
+        fun stroke(f: Float, y0: Float, y1: Float) {
+            val n = 6
+            for (i in 0 until n) {
+                val ya = y0 + (y1 - y0) * i / n
+                val yb = y0 + (y1 - y0) * (i + 1) / n
+                markPaint.color = ColorUtils.setAlphaComponent(line, (Color.alpha(line) * (.15f + .85f * share(ya))).toInt())
+                markPaint.strokeWidth = (.6f + 2.6f * share(ya)) * density
+                canvas.drawLine(mid(ya) + f * half(ya), ya, mid(yb) + f * half(yb), yb, markPaint)
             }
         }
-        mapPaint.strokeCap = Paint.Cap.ROUND
-        canvas.restore()
-        // Distance marks along the car's road: 50 and 100 metres.
-        if (line != null) {
-            textPaint.typeface = Fonts.get(700)
-            textPaint.textSize = 9 * density
-            textPaint.textAlign = Paint.Align.LEFT
-            textPaint.color = ColorUtils.setAlphaComponent(ink, 0x99)
-            for (meters in intArrayOf(50, 100)) {
-                val at = CabinRoads.along(line, meters.toFloat()) ?: continue
-                point[0] = at.first; point[1] = at.second
-                world.mapPoints(point)
-                if (point[1] < 14 * density) continue
-                markPaint.color = ColorUtils.setAlphaComponent(ink, 0x66)
-                canvas.drawCircle(point[0] + roadPx / 2f + 4 * density, point[1], 1.6f * density, markPaint)
-                canvas.drawText("$meters m", point[0] + roadPx / 2f + 8 * density, point[1] + 3 * density, textPaint)
-            }
-            // The speed camera ahead, at its place on the road.
-            val metres = cameraMeters
-            if (metres != null) CabinRoads.along(line, metres.toFloat())?.let { at ->
-                point[0] = at.first; point[1] = at.second
-                world.mapPoints(point)
-                drawCameraMark(canvas, point[0] + roadPx / 2f + 10 * density, point[1].coerceAtLeast(18 * density), metres)
-            }
-        } else cameraMeters?.let { drawCameraMark(canvas, w / 2f + roadPx / 2f + 10 * density, 22 * density, it) }
-        // The roads come from OpenStreetMap, whose licence asks for its name.
-        textPaint.typeface = Fonts.get(500)
-        textPaint.textSize = 8 * density
-        textPaint.textAlign = Paint.Align.LEFT
-        textPaint.color = ColorUtils.setAlphaComponent(ink, 0x80)
-        canvas.drawText("© OpenStreetMap", 8 * density, h - 6 * density, textPaint)
-    }
-
-    /** Cabine, on either road: the guidance arrow painted ahead of the car, the limit on the road, the stopped veil. */
-    private fun drawVehicleExtras(canvas: Canvas, w: Float, h: Float) {
-        val length = carWidth * 2.05f
-        val top = carBottom - length
+        markPaint.strokeCap = Paint.Cap.BUTT
+        stroke(-1f, h, horizon)
+        stroke(1f, h, horizon)
+        val period = 12f
+        val dash = 5f
+        var d = -(rolled % period) - period
+        while (d < 160f) {
+            if (d + dash > -6f) for (f in floatArrayOf(-1f / 3f, 1f / 3f)) stroke(f, at(d), at(d + dash))
+            d += period
+        }
+        markPaint.strokeCap = Paint.Cap.ROUND
         // While stopped a few seconds, the road fades back into the card.
         val fade = stoppedFade
         if (fade > 0f) {
-            roadPaint.shader = null
             roadPaint.color = ColorUtils.setAlphaComponent(if (dark) 0xFF161B25.toInt() else 0xFFEEF2F8.toInt(), (fade * 150).toInt())
-            canvas.drawRect(0f, 0f, w, h, roadPaint)
+            canvas.drawRect(0f, horizon - 4 * density, w, h, roadPaint)
         }
-        // The limit painted on the lane ahead, like a marking.
+        if (fade >= 1f) return
+        // Distance marks beside the road.
+        textPaint.typeface = Fonts.get(700)
+        textPaint.textSize = 9 * density
+        textPaint.textAlign = Paint.Align.LEFT
+        textPaint.color = ColorUtils.setAlphaComponent(ink, 0x8C)
+        for (meters in intArrayOf(50, 100)) {
+            val y = at(meters.toFloat())
+            canvas.drawText("$meters m", minOf(mid(y) + half(y) + 5 * density, w - 30 * density), y + 3 * density, textPaint)
+        }
+        // The limit painted on the lane, like a marking.
         limit?.let { value ->
-            if (fade >= 1f) return@let
+            val y = at(22f)
             textPaint.typeface = Fonts.get(800)
-            textPaint.textSize = carWidth * .42f
+            textPaint.textSize = half(y) / 3f * .9f
             textPaint.textAlign = Paint.Align.CENTER
-            textPaint.color = if (dark) 0x55FFFFFF else 0xB3FFFFFF.toInt()
-            canvas.drawText(value.toString(), carX, top - length * 1.15f, textPaint)
+            textPaint.color = if (dark) 0x66FFFFFF else 0xCCFFFFFF.toInt()
+            canvas.save()
+            canvas.scale(1f, .55f, mid(y), y)
+            canvas.drawText(value.toString(), mid(y), y, textPaint)
+            canvas.restore()
         }
-        // The next turn of the guidance, painted on the lane: a stem from the car bending to its side, and the distance.
+        // The speed camera ahead, beside the road at its distance.
+        cameraMeters?.let { metres ->
+            val y = at(metres.toFloat().coerceAtMost(150f))
+            drawCameraMark(canvas, minOf(mid(y) + half(y) + 10 * density, w - 52 * density), y, metres)
+        }
+        // The next turn of the guidance: an arrow lying on the carpet, bending to its side, with the distance.
         val turn = maneuver ?: return
         val meters = liveMeters ?: return
-        if (meters > 400 || fade >= 1f) return
+        if (meters > 300) return
         val side = when (turn.turn) { Turn.LEFT -> -1f; Turn.RIGHT -> 1f; else -> 0f }
-        val x = carX
-        val bottom = top - 8 * density
-        val stemTop = bottom - length * .55f
-        linePaint.color = if (dark) 0xE6FFFFFF.toInt() else Color.WHITE
-        linePaint.strokeWidth = carWidth * .16f
+        val near = at(8f)
+        val far = at(maxOf(meters.toFloat(), 24f).coerceAtMost(60f))
+        linePaint.color = if (dark) 0xF2FFFFFF.toInt() else Color.WHITE
+        linePaint.strokeWidth = half(near) / 3f * .22f
         path.reset()
-        path.moveTo(x, bottom)
-        path.lineTo(x, stemTop)
-        val headX: Float
-        val headY: Float
-        if (side == 0f) { headX = x; headY = stemTop - carWidth * .3f; path.lineTo(headX, headY) }
-        else {
-            headX = x + side * carWidth * .55f; headY = stemTop - carWidth * .35f
-            path.quadTo(x, headY, headX, headY)
-        }
+        path.moveTo(mid(near), near)
+        path.lineTo(mid(far), far)
+        val headX = mid(far) + side * half(far) / 3f * 1.1f
+        val headY = far - (near - far) * (if (side == 0f) .25f else .05f)
+        if (side == 0f) path.lineTo(mid(far), headY) else path.quadTo(mid(far), headY, headX, headY)
         canvas.drawPath(path, linePaint)
-        // The arrow head.
+        val size = linePaint.strokeWidth * 1.6f
         arrowPaint.shader = null
         arrowPaint.color = linePaint.color
-        val size = carWidth * .28f
         path.reset()
         if (side == 0f) {
-            path.moveTo(headX, headY - size); path.lineTo(headX - size, headY + size * .2f); path.lineTo(headX + size, headY + size * .2f)
+            val x = mid(far)
+            path.moveTo(x, headY - size); path.lineTo(x - size, headY + size * .3f); path.lineTo(x + size, headY + size * .3f)
         } else {
-            path.moveTo(headX + side * size, headY); path.lineTo(headX - side * size * .2f, headY - size); path.lineTo(headX - side * size * .2f, headY + size)
+            path.moveTo(headX + side * size, headY); path.lineTo(headX - side * size * .3f, headY - size); path.lineTo(headX - side * size * .3f, headY + size)
         }
         path.close()
         canvas.drawPath(path, arrowPaint)
@@ -1592,7 +1508,7 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         textPaint.textSize = 12 * density
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.color = guideColor
-        canvas.drawText(if (meters < 15) "ici" else "${(meters / 10) * 10} m", x - side * carWidth * .2f, bottom - length * .25f, textPaint)
+        canvas.drawText(if (meters < 15) "ici" else "${(meters / 10) * 10} m", mid(far), headY - size - 6 * density, textPaint)
     }
 
     /** A speed camera beside the road: a red disc with its distance. */
@@ -1620,97 +1536,6 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.color = ColorUtils.setAlphaComponent(ink, (0x99 * fade).toInt())
         canvas.drawText(if (minutes >= 1) "À l’arrêt · $minutes min" else "À l’arrêt", 16 * density, baseline + 16 * density, textPaint)
-    }
-
-    // The bend drawn this frame, -1 left to 1 right: a close turn of the guidance, else the car's own turning.
-    private var roadCurve = 0f
-
-    /**
-     * Cabine: the road seen from above, under the car and ahead of it: two lanes, the car in the right one, the centre
-     * marks running down with the car's real speed, the road bending with the car's turning (or towards a close turn
-     * of the guidance), and its edges ahead in the traffic's colours.
-     */
-    private fun drawVehicleRoad(canvas: Canvas, w: Float, h: Float, bend: Float) {
-        roadCurve = if (bend != 0f) bend * .8f else steer
-        val cx = w / 2f
-        val length = carWidth * 2.05f
-        val carY = carBottom - length / 2f
-        val lane = carWidth * 1.35f
-        val reach = w * .42f * roadCurve
-        // The road's middle at height y: straight behind the car, bending more and more ahead of it.
-        fun mid(y: Float): Float {
-            if (y >= carY) return cx
-            val t = (carY - y) / carY
-            return cx + reach * t * t
-        }
-        val steps = 28
-        path.reset()
-        for (i in 0..steps) {
-            val y = h - h * i / steps
-            val x = mid(y) - lane
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        for (i in steps downTo 0) {
-            val y = h - h * i / steps
-            path.lineTo(mid(y) + lane, y)
-        }
-        path.close()
-        roadPaint.shader = if (dark) linear(0f, 0f, 0f, h, 0x332C3444, 0xFF2C3444.toInt())
-            else linear(0f, 0f, 0f, h, 0x40BCC7D6, 0xFFC3CEDC.toInt())
-        canvas.drawPath(path, roadPaint)
-        roadPaint.shader = null
-        // The edge lines, fading towards the top.
-        edgePaint.shader = null
-        edgePaint.strokeCap = Paint.Cap.ROUND
-        edgePaint.strokeWidth = 2f * density
-        for (side in SIDES) {
-            for (i in 0 until steps) {
-                val y0 = h - h * i / steps
-                val y1 = h - h * (i + 1) / steps
-                edgePaint.color = ColorUtils.setAlphaComponent(Color.WHITE, (255 * (y0 / h)).toInt().coerceIn(30, if (dark) 140 else 230))
-                canvas.drawLine(mid(y0) + side * lane, y0, mid(y1) + side * lane, y1, edgePaint)
-            }
-        }
-        // The traffic ahead on both edges, from the car up to the top (3.5 km), each stretch in its colour.
-        fun up(meters: Int) = carY - carY * sqrt(meters / TrafficAhead.FAR_METERS.toFloat()).coerceAtMost(1f)
-        val stretches = aheadFlow.ifEmpty { flow?.let { listOf(FlowStretch(0, 500, it)) } ?: emptyList() }
-        edgePaint.strokeCap = Paint.Cap.BUTT
-        edgePaint.strokeWidth = 4f * density
-        for ((from, end, stretchFlow) in stretches) {
-            if (from >= TrafficAhead.FAR_METERS) break
-            val top = up(end.coerceAtMost(TrafficAhead.FAR_METERS))
-            val bottom = up(from)
-            if (bottom - top < 1f) continue
-            edgePaint.color = stretchFlow.color
-            val parts = 8
-            for (side in SIDES) for (i in 0 until parts) {
-                val y0 = bottom - (bottom - top) * i / parts
-                val y1 = bottom - (bottom - top) * (i + 1) / parts
-                canvas.drawLine(mid(y0) + side * lane, y0, mid(y1) + side * lane, y1, edgePaint)
-            }
-        }
-        edgePaint.strokeCap = Paint.Cap.ROUND
-        // The centre marks, running down with the car: a car length is about 4.7 m.
-        val perMeter = length / 4.7f
-        val period = length * 1.1f
-        val dash = period * .5f
-        markPaint.color = if (dark) 0x99FFFFFF.toInt() else 0xE6FFFFFF.toInt()
-        var y = h + (rolled * perMeter) % period - period
-        while (y > -period) {
-            val y0 = y.coerceIn(0f, h)
-            val y1 = (y - dash).coerceIn(0f, h)
-            if (y0 > y1) {
-                val half = 1.3f * density
-                path.reset()
-                path.moveTo(mid(y0) - half, y0)
-                path.lineTo(mid(y1) - half, y1)
-                path.lineTo(mid(y1) + half, y1)
-                path.lineTo(mid(y0) + half, y0)
-                path.close()
-                canvas.drawPath(path, markPaint)
-            }
-            y -= period
-        }
     }
 
     /**
