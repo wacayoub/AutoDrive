@@ -1,8 +1,16 @@
-Incar Drive 1.0.33 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.34 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Mises à jour, ou la proposition automatique.
 
 **Changements**
+- Réglages rangés en cinq onglets : Écran, Navigation, Média et son, Conducteur, Système. Après un choix (thème, style, carte…), les réglages restent ouverts sur le même onglet.
+- Cabine et Studio : pendant un guidage, un bandeau sur la carte donne le temps et la distance restants (à la couleur du trafic de Maps) et l’heure d’arrivée ; un appui revient au guidage.
+- Cabine : les boutons « Maison » et « Travail » utilisent l’adresse saisie dans Réglages › Navigation quand il y en a une, sinon le lieu enregistré dans Google Maps.
+- La distance du prochain virage ne s’affiche plus en double en haut de l’écran.
+- Retirés : les modes « Maps web », « Waze » (carte web), « Widget » et « Appli Maps » avec sa petite fenêtre ; il reste la Carte et les Favoris. Google Maps et Waze restent disponibles pour la navigation.
+- Retirés : les clés de trafic TomTom et Google, le diagnostic d’appel, l’entrée Dolby et le téléchargement du logo Toyota (un logo déjà ajouté reste en place).
+
+Comprend aussi la 1.0.33 :
 - Cabine : nouvelle 2e page de suggestions (glisser vers la gauche ou toucher le 2e point) : prochaine prière avec le temps restant et « Mosquée la plus proche », météo du jour (min / max), « Aller à » (Maison et Travail du compte Maps, les 3 dernières destinations tapées ou dictées), « Autour de moi » (station, parking, mosquée, café), « Aujourd’hui » (km, trajets et temps de route, vers le carnet de bord) et le téléphone.
 
 Comprend aussi la 1.0.32 :

@@ -172,39 +172,4 @@ class RoadLimitsTest {
         // No road near: nothing to colour.
         assertEquals(emptyList<Pair<Double, Double>>(), RoadLimits.cameraZone(listOf(side), Camera(33.5700, -7.6300, null)))
     }
-
-    @Test
-    fun thePointAheadFollowsTheRoadInTheDrivingDirection() {
-        val road = Road(60, "Bd", listOf(33.5800 to -7.6200, 33.5900 to -7.6200))
-        val north = RoadLimits.pointAhead(listOf(road), road, 33.5850, -7.6201, 0, 500.0)!!
-        assertEquals(500.0, TripMeter.distanceMeters(33.5850, -7.6200, north.first, north.second), 1.0)
-        assertEquals(true, north.first > 33.5850)
-        val south = RoadLimits.pointAhead(listOf(road), road, 33.5850, -7.6201, 180, 500.0)!!
-        assertEquals(true, south.first < 33.5850)
-        assertNull(RoadLimits.pointAhead(listOf(road), road, 33.5850, -7.6201, null, 500.0))
-    }
-
-    @Test
-    fun tomTomSpeedsGiveTheTrafficColour() {
-        fun json(current: Int, free: Int, closed: Boolean = false) =
-            """{"flowSegmentData":{"currentSpeed":$current,"freeFlowSpeed":$free,"roadClosure":$closed}}"""
-        assertEquals(Flow.FLUID, TrafficAhead.parse(json(55, 60))?.flow)
-        assertEquals(Flow.SLOW, TrafficAhead.parse(json(30, 60))?.flow)
-        assertEquals(Flow.JAM, TrafficAhead.parse(json(12, 60))?.flow)
-        assertEquals(Flow.JAM, TrafficAhead.parse(json(60, 60, closed = true))?.flow)
-        assertNull(TrafficAhead.parse("{}"))
-        val here = TrafficAhead.parse(json(30, 60))
-        val ahead = TrafficAhead.parse(json(12, 60))!!.copy(meters = 500)
-        assertEquals(ahead, TrafficAhead.worstReading(listOf(here, null, ahead)))
-        assertEquals(0, TrafficAhead.worstReading(listOf(here, here!!.copy(meters = 500)))!!.meters)
-    }
-
-    @Test
-    fun theTrafficAheadInWords() {
-        assertNull(TrafficAhead.label(TrafficAhead.Reading(Flow.FLUID, 58, 60)))
-        assertNull(TrafficAhead.label(null))
-        assertEquals("Bouchon · 18 km/h", TrafficAhead.label(TrafficAhead.Reading(Flow.JAM, 18, 60)))
-        assertEquals("Ralenti à 500 m · 42 km/h", TrafficAhead.label(TrafficAhead.Reading(Flow.SLOW, 42, 70, meters = 500)))
-        assertEquals("Route fermée à 500 m", TrafficAhead.label(TrafficAhead.Reading(Flow.JAM, null, 60, closed = true, meters = 500)))
-    }
 }

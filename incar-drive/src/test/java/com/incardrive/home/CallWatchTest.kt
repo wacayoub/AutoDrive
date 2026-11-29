@@ -37,12 +37,4 @@ class CallWatchTest {
         assertTrue(CallWatch.mentionsCall(listOf("通话中")))
         assertFalse(CallWatch.mentionsCall(listOf("Bluetooth connecté")))
     }
-
-    @Test
-    fun theDiagnosticKeepsNothingPersonal() {
-        val line = CallDiagnostic.describe("com.carsyso.bluetooth", null, true, emptyList(), true, false)
-        assertEquals("com.carsyso.bluetooth · type aucun · permanente · 0 bouton · parle d’appel · → BANDEAU", line)
-        assertEquals("com.whatsapp · type msg · 1 bouton : Reply · → ignorée",
-            CallDiagnostic.describe("com.whatsapp", "msg", false, listOf("Reply"), false, false))
-    }
 }

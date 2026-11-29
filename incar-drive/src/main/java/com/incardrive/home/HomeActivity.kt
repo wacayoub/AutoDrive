@@ -207,18 +207,13 @@ class HomeActivity : Activity() {
     private var roadGauge: RoadGauge? = null
     private lateinit var dockDivider: View
     private var guiding = false
-    private var mapsFrame: View? = null
-    private var mapsAppCard: View? = null
     private lateinit var quick: QuickSettings
     internal lateinit var dialer: Dialer
     private lateinit var navigation: Navigation
-    private lateinit var mapWidget: MapWidget
     private lateinit var carLogo: CarLogo
     /** Whether the head unit shares its connection, for the quick settings. */
     internal val sharingConnection get() = ::status.isInitialized && status.sharingNow
     private lateinit var ownMap: OwnMap
-    private lateinit var wazeMap: WazeMap
-    private lateinit var googleWeb: WazeMap
     private lateinit var mediaResume: MediaResume
     private lateinit var widgets: WidgetBoard
     private lateinit var phone: PhoneLink
@@ -273,8 +268,6 @@ class HomeActivity : Activity() {
         gps.onFix = { fix, kmh ->
             info.usePosition(fix.latitude, fix.longitude)
             ownMap.position(fix.latitude, fix.longitude, fix.bearing.takeIf { fix.hasBearing() && (kmh ?: 0) >= 5 }, kmh)
-            wazeMap.position(fix.latitude, fix.longitude)
-            googleWeb.position(fix.latitude, fix.longitude)
             followRoad(fix, kmh)
             trip.accept(System.currentTimeMillis(), fix.latitude, fix.longitude, fix.accuracy.takeIf { fix.hasAccuracy() }, kmh)
             if (System.currentTimeMillis() - lastTripSave > 30_000) saveTrip()
@@ -282,16 +275,7 @@ class HomeActivity : Activity() {
         quick = QuickSettings(this)
         dialer = Dialer(this)
         navigation = Navigation(this, prefs)
-        mapWidget = MapWidget(this)
         carLogo = CarLogo(this)
-        googleWeb = WazeMap(this, google = true) {
-            val maps = packageManager.getLaunchIntentForPackage(AppLinks.MAPS)
-            if (maps != null) startSafely(maps) else Toast.makeText(this, "Google Maps n’est pas installé sur ce boîtier.", Toast.LENGTH_LONG).show()
-        }
-        wazeMap = WazeMap(this) {
-            val waze = packageManager.getLaunchIntentForPackage("com.waze")
-            if (waze != null) startSafely(waze) else Toast.makeText(this, "Waze n’est pas installé sur ce boîtier.", Toast.LENGTH_LONG).show()
-        }
         ownMap = OwnMap(this) { if (NavWatch.nav.value != null) { if (!navigation.resume()) navMissing() } else if (!navigation.open()) navMissing() }
         mediaResume = MediaResume.get(this)
         widgets = WidgetBoard(this)
@@ -314,6 +298,11 @@ class HomeActivity : Activity() {
         window.navigationBarColor = Color.TRANSPARENT
         setContentView(screen())
         showWelcome()
+        // A choice in the settings rebuilds the screen: back to the settings, where the driver was.
+        if (reopenSettings) {
+            reopenSettings = false
+            screenRoot.post { showSettings() }
+        }
         window.insetsController?.setSystemBarsAppearance(
             if (night) 0 else WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
             WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
@@ -346,13 +335,10 @@ class HomeActivity : Activity() {
     }
 
     override fun onDestroy() {
-        CallDiagnostic.changed = null
+        reopenSettings = isChangingConfigurations && shownPage == Page.SETTINGS
         HotspotReminder.changed = null
         TrafficAhead.changed = null
-        RouteTraffic.changed = null
         HotspotReminder.detach()
-        if (::wazeMap.isInitialized) wazeMap.destroy()
-        if (::googleWeb.isInitialized) googleWeb.destroy()
         if (::clicks.isInitialized) clicks.release()
         super.onDestroy()
     }
@@ -405,7 +391,7 @@ class HomeActivity : Activity() {
             if (resultCode == RESULT_OK && !said.isNullOrEmpty()) { if (navigation.goTo(said)) rememberDestination(said) else navMissing() }
             return
         }
-        if (!widgets.onResult(requestCode, resultCode) && !mapWidget.onResult(requestCode, resultCode)) {
+        if (!widgets.onResult(requestCode, resultCode)) {
             super.onActivityResult(requestCode, resultCode, data)
         }
     }
@@ -453,7 +439,6 @@ class HomeActivity : Activity() {
         // The hotspot only the head unit itself may switch on: a bubble opens its screen, once per start.
         HotspotReminder.changed = { runOnUiThread { showHotspotReminder() } }
         TrafficAhead.changed = { renderFlow() }
-        RouteTraffic.changed = { renderFlow() }
         HotspotReminder.driveStarted(this, mediaResume.bootKey())
         if (gps.permitted()) gps.start()
         // Cameras and limits go on while Maps or another app is in front.
@@ -481,22 +466,17 @@ class HomeActivity : Activity() {
         }
         updatesUi.follow(tasks)
         widgets.start()
-        mapWidget.start()
         phone.start()
         tick.run()
         renderMedia()
         renderSpeed()
         renderFavorites()
         renderDockApps()
-        wazeMap.resume()
         status.start()
-        googleWeb.resume()
     }
 
     override fun onStop() {
-        wazeMap.pause()
         status.stop()
-        googleWeb.pause()
         HomeVisibility.shown = false
         HomeVisibility.changed?.invoke()
         handler.removeCallbacks(tick)
@@ -505,7 +485,6 @@ class HomeActivity : Activity() {
         media.stop()
         gps.stop()
         widgets.stop()
-        mapWidget.stop()
         phone.stop()
         saveTrip()
         super.onStop()
@@ -719,20 +698,12 @@ class HomeActivity : Activity() {
         val backdrop = skyBackdrop()
         val content = column().apply {
             addView(topBar(), LinearLayout.LayoutParams(-1, dp(if (cabin) 26 else if (studio) 30 else 54)))
-            pager = SwipePager(context) { page -> markDots(page); placeMapsFrame(); renderTurnIsland(); renderSuggestions() }.apply {
+            pager = SwipePager(context) { page -> markDots(page); renderTurnIsland(); renderSuggestions() }.apply {
                 clipChildren = true
                 addPage(row().apply {
                     gravity = Gravity.FILL
-                    // The live map (a Google Maps or Waze widget) takes the favourites' place when chosen; they move to page 2.
-                    fun map() = when {
-                        !mapOnHome() -> favoritesCard()
-                        mapSource() == MAPS_APP -> mapWidget.guideView(guiding = false) { if (!navigation.open()) navMissing() }
-                            .also { mapsAppCard = it }
-                        mapSource() == WAZE_MAP -> wazeMap.view()
-                        mapSource() == GOOGLE_WEB -> googleWeb.view()
-                        ownMapOnHome() -> ownMap.view()
-                        else -> mapWidget.view()
-                    }
+                    // The map takes the favourites' place when chosen; they move to page 2.
+                    fun map() = if (mapOnHome()) ownMap.view() else favoritesCard()
                     if (cabin) {
                         // Cabine: three flat cards side by side, nearly touching: the car, the map, the player.
                         addView(speedCard(), LinearLayout.LayoutParams(0, -1, 1f))
@@ -743,7 +714,7 @@ class HomeActivity : Activity() {
                         // Studio: the road on the left, the map in the middle, the media on the right, each card lifted.
                         val lift = dp(3).toFloat()
                         addView(speedCard().apply { elevation = lift }, LinearLayout.LayoutParams(0, -1, 1f))
-                        addView(map().apply { elevation = lift },
+                        addView((if (mapOnHome()) withBanner(map()) else map()).apply { elevation = lift },
                             LinearLayout.LayoutParams(0, -1, 1.04f).apply { marginStart = dp(7); marginEnd = dp(7) })
                         addView(mediaCard().apply { elevation = lift }, LinearLayout.LayoutParams(0, -1, 1f))
                     } else {
@@ -791,62 +762,6 @@ class HomeActivity : Activity() {
                 panelHost.setPadding(bars.left + dp(14), bars.top + dp(8), bars.right + dp(14), bars.bottom + dp(62))
                 callBanner.setPadding(bars.left + dp(14), bars.top + dp(8), bars.right + dp(14), bars.bottom + dp(10))
                 insets
-            }
-        }
-    }
-
-    /**
-     * During guidance on the first page, the right card becomes a frame reaching down to the bottom of the screen,
-     * where Android puts Google Maps' small window, and the dock shortens to end before it. The window stays Maps'
-     * own: Android decides its exact place and size, the frame is laid out around that corner.
-     */
-    private fun placeMapsFrame() {
-        val wanted = guiding && mapOnHome() && (mapSource() == MAPS_WIDGET || mapSource() == MAPS_APP) && ::pager.isInitialized && pager.page == 0 && ::screenRoot.isInitialized
-        if (!wanted) {
-            mapsFrame?.let { screenRoot.removeView(it) }
-            mapsFrame = null
-            if (::dockBar.isInitialized) {
-                (dockBar.layoutParams as? LinearLayout.LayoutParams)?.let { if (it.rightMargin != 0) { it.setMargins(0, 0, 0, 0); dockBar.requestLayout() } }
-                dockApps.visibility = View.VISIBLE
-                dockDivider.visibility = View.VISIBLE
-            }
-            return
-        }
-        if (mapsFrame != null) return
-        // After the page has finished sliding in (260 ms), so the card is measured where it rests.
-        screenRoot.postDelayed({ frameMaps() }, 320)
-    }
-
-    private fun frameMaps(retries: Int = 3) {
-        run {
-            if (mapsFrame != null || !guiding || pager.page != 0 || isDestroyed) return
-            val card = (if (mapSource() == MAPS_APP) mapsAppCard else mapWidget.card)?.takeIf { it.width > 0 && it.isShown } ?: return
-            val page = generateSequence(card.parent as? View) { it.parent as? View }.firstOrNull { it.parent === pager }
-            if (page != null && page.translationX != 0f) {
-                if (retries > 0) screenRoot.postDelayed({ frameMaps(retries - 1) }, 150)
-                return
-            }
-            val root = IntArray(2).also { screenRoot.getLocationInWindow(it) }
-            val at = IntArray(2).also { card.getLocationInWindow(it) }
-            val dockAt = IntArray(2).also { dockBar.getLocationInWindow(it) }
-            val left = at[0] - root[0]
-            val top = at[1] - root[1]
-            val bottom = dockAt[1] - root[1] + dockBar.height
-            val dockRight = dockAt[0] - root[0] + dockBar.width
-            val frame = mapWidget.guideView(showTurn = roadGauge == null) { if (!navigation.resume()) navMissing() }
-            mapsFrame = frame
-            // Above the cards, under the panels and the call banner.
-            screenRoot.addView(frame, 1, FrameLayout.LayoutParams(card.width, bottom - top).apply {
-                leftMargin = left
-                topMargin = top
-            })
-            mapWidget.guideUpdate(NavWatch.nav.value)
-            dockApps.visibility = View.GONE
-            dockDivider.visibility = View.GONE
-            (dockBar.layoutParams as? LinearLayout.LayoutParams)?.let {
-                // The right margin itself: a margin « end » set after the first layout is not applied.
-                it.setMargins(0, 0, dockRight - left + dp(10), 0)
-                dockBar.requestLayout()
             }
         }
     }
@@ -1533,9 +1448,8 @@ class HomeActivity : Activity() {
             val top = if (roadGuides) dp(8) else dp(2)
             if (it.height != height || it.topMargin != top) { it.height = height; it.topMargin = top; tripLine.requestLayout() }
         }
-        val framed = roadGauge == null && mapOnHome() && (mapSource() == MAPS_WIDGET || mapSource() == MAPS_APP)
-        navRow.visibility = if (nav != null && roadGauge == null && !framed) View.VISIBLE else View.GONE
-        placesRow.visibility = if (nav == null || (roadGauge == null && framed)) View.VISIBLE else View.GONE
+        navRow.visibility = if (nav != null && roadGauge == null) View.VISIBLE else View.GONE
+        placesRow.visibility = if (nav == null) View.VISIBLE else View.GONE
     }
     private lateinit var navEta: TextView
     private lateinit var navChevron: ImageView
@@ -1568,7 +1482,7 @@ class HomeActivity : Activity() {
         fun add(view: View) = placesStrip.addView(view, LinearLayout.LayoutParams(-2, -1).apply {
             if (placesStrip.childCount > 0) marginStart = dp(6)
         })
-        add(chip(R.drawable.ic_home_navigation, "Naviguer", Color.WHITE, { askDestination() }).apply {
+        add(chip(R.drawable.ic_home_navigation, "Naviguer", Color.WHITE, { openNavigation() }).apply {
             background = pressable(GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(navColor) }, 12)
             (getChildAt(0) as ImageView).rotation = 45f
             // The icon alone, so Maison and Travail stay in view beside it.
@@ -1591,10 +1505,6 @@ class HomeActivity : Activity() {
     private fun carColor() = prefs.getInt(CAR_COLOR, CAR_COLORS.getValue("Blanc"))
 
     private fun mapOnHome() = prefs.getBoolean(MAP_ON_HOME, true)
-
-    /** Incar Drive's own OpenStreetMap map rather than Google Maps' widget, when a map is on the home page. */
-    private fun mapSource() = prefs.getString(MAP_SOURCE, OWN_MAP) ?: OWN_MAP
-    private fun ownMapOnHome() = mapSource() == OWN_MAP
 
     private fun navMissing() = Toast.makeText(this, "${navigation.app().label} n’est pas installé.", Toast.LENGTH_LONG).show()
 
@@ -1650,22 +1560,19 @@ class HomeActivity : Activity() {
      */
     private fun renderNav(nav: NavInfo?) {
         guiding = nav != null
-        placeMapsFrame()
         // The turn is shown once: on the road of the « Route » card when that style is on, else on the map.
         ownMap.guide(nav.takeIf { roadGauge == null })
         lastNav = nav
         renderFlow()
         roadGauge?.guide(nav)
+        renderGuideBanner(nav)
         renderRoadCorner()
         renderTurnIsland()
         quiet?.turn(nav)
-        mapWidget.guideUpdate(nav)
         renderFoot()
         if (!::navTitle.isInitialized) return
-        // With the Maps frame on the right, the guidance is shown large there: this card keeps its destinations.
-        val inFrame = roadGauge == null && mapOnHome() && (mapSource() == MAPS_WIDGET || mapSource() == MAPS_APP)
         navTitle.setTextColor(text)
-        if (nav == null || inFrame) {
+        if (nav == null) {
             navIcon.setImageResource(R.drawable.ic_home_navigation)
             navIcon.imageTintList = ColorStateList.valueOf(navColor)
             navIcon.rotation = 45f
@@ -1702,7 +1609,6 @@ class HomeActivity : Activity() {
         navChevron.visibility = View.GONE
     }
 
-    /** The traffic layer needs the driver's own free TomTom key: explained and typed here, kept on the head unit. */
     /** The driver's own name, once they have given one; « Conducteur 1 » is not said in the greeting. */
     private fun driverName() = prefs.getString("${Profiles.NAME}${profiles.active}", null)?.takeIf { it.isNotBlank() }
 
@@ -1745,107 +1651,12 @@ class HomeActivity : Activity() {
      * The driver's own Google key for the traffic along the trip (Google's Routes API): explained step by step, with
      * the app's name and signature to keep the key to Incar Drive, and the daily cap that keeps it free.
      */
-    private fun askGoogleKey() {
-        val field = android.widget.EditText(this).apply {
-            setText(prefs.getString(RouteTraffic.KEY, null).orEmpty())
-            hint = "Clé Google"
-            isSingleLine = true
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        }
-        val certificate = RouteTraffic.certificate(this) ?: "—"
-        AlertDialog.Builder(this)
-            .setTitle("Trafic Google sur l’itinéraire")
-            .setMessage("Les bouchons de Google Maps sur tout le trajet, sur la carte « Route », pour les destinations choisies dans " +
-                "Incar Drive (Naviguer › Aller à, Maison, Travail, tes lieux).\n\n" +
-                "1. Sur un PC : console.cloud.google.com, crée un projet et active la facturation (Google demande une carte ; " +
-                "l’usage reste dans le gratuit).\n" +
-                "2. Active « Routes API ».\n" +
-                "3. Identifiants › Créer une clé API › Restreindre : Applications Android, nom $packageName, " +
-                "empreinte SHA-1 :\n$certificate\nAPI : Routes API seulement.\n" +
-                "4. Quotas de Routes API : 160 requêtes par jour, pour rester gratuit.\n" +
-                "5. Tape la clé ici.\n\n" +
-                "Incar Drive ne fait jamais plus de ${RouteTraffic.DAILY_MAX} demandes par jour. Laisse vide pour retirer.")
-            .setView(FrameLayout(this).apply {
-                setPadding(dp(20), dp(4), dp(20), 0)
-                addView(field, FrameLayout.LayoutParams(-1, -2))
-            })
-            .setPositiveButton("Enregistrer") { _, _ ->
-                val key = field.text.toString().trim()
-                prefs.edit().apply { if (key.isEmpty()) remove(RouteTraffic.KEY) else putString(RouteTraffic.KEY, key) }.apply()
-                recreate()
-            }
-            .setNegativeButton("Annuler", null)
-            .show()
-    }
-
-    /** With a Google key: type where to go, so the trip's traffic can be asked of Google; else Maps' own search. */
-    private fun askDestination() {
-        if (prefs.getString(RouteTraffic.KEY, null).isNullOrBlank()) {
-            if (!navigation.open()) navMissing()
-            return
-        }
-        val field = EditText(this).apply {
-            hint = "Adresse, quartier ou lieu"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS
-            setSingleLine()
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Aller à")
-            .setView(FrameLayout(this).apply {
-                setPadding(dp(20), dp(4), dp(20), 0)
-                addView(field, FrameLayout.LayoutParams(-1, -2))
-            })
-            .setPositiveButton("Y aller") { _, _ ->
-                val target = field.text.toString().trim()
-                if (target.isEmpty()) { if (!navigation.open()) navMissing() }
-                else if (!navigation.goTo(target)) navMissing() else rememberDestination(target)
-            }
-            .setNeutralButton("Chercher dans ${navigation.app().label}") { _, _ -> if (!navigation.open()) navMissing() }
-            .setNegativeButton("Annuler", null)
-            .show()
-    }
-
-    private fun askTrafficKey() {
-        val field = android.widget.EditText(this).apply {
-            setText(prefs.getString(OwnMap.TRAFFIC_KEY, null).orEmpty())
-            hint = "Clé TomTom"
-            isSingleLine = true
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Trafic en direct")
-            .setMessage("Les bouchons en couleurs sur la carte et sur la route de la carte « Route » viennent de TomTom, gratuit jusqu’à 200 000 tuiles par mois, " +
-                "sans carte bancaire.\n\n1. Sur un téléphone ou un PC : developer.tomtom.com, crée un compte gratuit.\n" +
-                "2. Copie ta clé (« API key »).\n3. Tape-la ici.\n\nLaisse vide pour retirer le trafic.")
-            .setView(FrameLayout(this).apply {
-                setPadding(dp(20), dp(4), dp(20), 0)
-                addView(field, FrameLayout.LayoutParams(-1, -2))
-            })
-            .setPositiveButton("Enregistrer") { _, _ ->
-                val key = field.text.toString().trim()
-                prefs.edit().apply { if (key.isEmpty()) remove(OwnMap.TRAFFIC_KEY) else putString(OwnMap.TRAFFIC_KEY, key) }.apply()
-                recreate()
-            }
-            .setNegativeButton("Annuler", null)
-            .show()
-    }
-
-    private fun downloadToyotaLogo() {
-        Toast.makeText(this, "Téléchargement du logo Toyota…", Toast.LENGTH_SHORT).show()
-        Thread {
-            val parts = BrandLogo.toyota()
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                if (parts != null && carLogo.set(parts.first)) {
-                    Toast.makeText(this, "Logo Toyota ajouté sur la voiture", Toast.LENGTH_SHORT).show()
-                    recreate()
-                } else Toast.makeText(this, "Le logo n’a pas pu être téléchargé : vérifie Internet et réessaie.",
-                    Toast.LENGTH_LONG).show()
-            }
-        }.start()
-    }
-
     private var lastNav: NavInfo? = null
+
+    /** The navigation app on its « where to? » screen. */
+    private fun openNavigation() {
+        if (!navigation.open()) navMissing()
+    }
 
     /** Debug builds only: a camera at « debug_camera » metres, to preview it on the road without driving past one. */
     private fun debugCamera(): Int? =
@@ -1867,24 +1678,16 @@ class HomeActivity : Activity() {
     private fun renderTurnIsland() {
         val nav = lastNav
         val hidden = (::pager.isInitialized && pager.page != 0) || shownPage != Page.HOME
-        islandTurn = if (nav != null && hidden) listOfNotNull(nav.step ?: nav.remaining, nav.instruction?.take(28)).joinToString(" · ")
-            .takeIf { it.isNotBlank() } else null
+        islandTurn = if (nav != null && hidden) nav.turnLine() ?: nav.summary() else null
         renderIsland()
     }
 
     private fun destination(place: Place) = prefs.getString(place.key, null)?.takeIf { it.isNotBlank() }
 
-
     /**
      * Guidance to the address set in Incar Drive, or else to the place saved as Home or Work in the driver's Google
      * Maps account, which Maps finds by its label.
      */
-    /** Guidance to Home or Work as saved in the navigation app's own account (Google Maps or Waze). */
-    private fun goToSaved(place: Place) {
-        if (!navigation.goToSaved(work = place == Place.WORK)) navMissing()
-        else Toast.makeText(this, "Guidage vers ${place.label} (enregistré dans ${navigation.app().label})", Toast.LENGTH_SHORT).show()
-    }
-
     private fun goTo(place: Place) {
         val own = destination(place)
         val opened = if (own != null) navigation.goTo(own) else navigation.goToSaved(work = place == Place.WORK)
@@ -2710,9 +2513,52 @@ class HomeActivity : Activity() {
      * Cabine: the map with a search bar floating at its top, like the reference cabin. A tap asks for a destination
      * (or opens the navigation app when no Google key is set).
      */
+    /** The time and distance left and the arrival over the map while Maps or Waze guides; a tap goes back to it. */
+    private fun guideBanner() = row().apply {
+        background = pressable(GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(if (night) 0xF02A303A.toInt() else 0xF7FFFFFF.toInt())
+        }, 16)
+        elevation = dp(4).toFloat()
+        setPadding(dp(12), dp(6), dp(10), dp(6))
+        visibility = View.GONE
+        addView(column().apply {
+            bannerTrip = label("", 16, text, 800).apply { maxLines = 1 }
+            addView(bannerTrip)
+            bannerArrival = label("", 11, muted, 600).apply { maxLines = 1 }
+            addView(bannerArrival)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(label("${navigation.app().label.removePrefix("Google ")}  ›", 12, studioBlue, 700))
+        contentDescription = "Revenir au guidage"
+        setOnClickListener { if (!navigation.resume()) navMissing() }
+        guideBannerView = this
+    }
+
+    private var guideBannerView: View? = null
+    private var bannerTrip: TextView? = null
+    private var bannerArrival: TextView? = null
+    // The search bar and the Maison / Travail keys, which the banner replaces during a trip.
+    private var searchViews: List<View> = emptyList()
+
+    private fun renderGuideBanner(nav: NavInfo?) {
+        val banner = guideBannerView ?: return
+        banner.visibility = if (nav == null) View.GONE else View.VISIBLE
+        searchViews.forEach { it.visibility = if (nav == null) View.VISIBLE else View.GONE }
+        if (nav == null) return
+        bannerTrip?.text = nav.summary()
+        bannerTrip?.setTextColor(nav.flow?.color ?: text)
+        bannerArrival?.text = nav.arrival?.let { "Arrivée $it" } ?: "Toucher pour revenir au guidage"
+    }
+
+    private fun withBanner(map: View) = FrameLayout(this).apply {
+        searchViews = emptyList()
+        addView(map, FrameLayout.LayoutParams(-1, -1))
+        addView(guideBanner(), FrameLayout.LayoutParams(-1, dp(46), Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
+    }
+
     private fun withSearch(map: View) = FrameLayout(this).apply {
         addView(map, FrameLayout.LayoutParams(-1, -1))
-        addView(row().apply {
+        val search = row().apply {
             background = pressable(GradientDrawable().apply {
                 cornerRadius = dp(18).toFloat()
                 setColor(if (night) 0xF02A303A.toInt() else 0xF7FFFFFF.toInt())
@@ -2734,11 +2580,12 @@ class HomeActivity : Activity() {
                 setOnClickListener { dictateDestination() }
             }, LinearLayout.LayoutParams(dp(28), dp(28)))
             contentDescription = "Rechercher une destination"
-            setOnClickListener { askDestination() }
-        }, FrameLayout.LayoutParams(-1, dp(36), Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
-        // Home and work one tap away, under the bar: the places saved as Home and Work in the driver's Google Maps
-        // (or Waze) account, straight from there; nothing to type here.
-        addView(row().apply {
+            setOnClickListener { openNavigation() }
+        }
+        addView(search, FrameLayout.LayoutParams(-1, dp(36), Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
+        // Home and work one tap away, under the bar: the address set in Réglages, else the place saved as Home or Work
+        // in the driver's Google Maps (or Waze) account.
+        val places = row().apply {
             Place.entries.forEach { place ->
                 addView(row().apply {
                     gravity = Gravity.CENTER
@@ -2754,10 +2601,13 @@ class HomeActivity : Activity() {
                     }, LinearLayout.LayoutParams(dp(14), dp(14)))
                     addView(label(place.label, 11, text, 700), wrap().apply { marginStart = dp(5) })
                     contentDescription = "Aller à ${place.label}"
-                    setOnClickListener { goToSaved(place) }
+                    setOnClickListener { goTo(place) }
                 }, LinearLayout.LayoutParams(-2, dp(26)).apply { marginEnd = dp(6) })
             }
-        }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(10), dp(50), 0, 0) })
+        }
+        addView(places, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(10), dp(50), 0, 0) })
+        searchViews = listOf(search, places)
+        addView(guideBanner(), FrameLayout.LayoutParams(-1, dp(46), Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
     }
 
     /** Android's own speech input for a destination; then the navigation app guides there. */
@@ -2769,10 +2619,10 @@ class HomeActivity : Activity() {
             .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Où allez-vous ?")
         if (intent.resolveActivity(packageManager) == null) {
             Toast.makeText(this, "Pas de dictée sur ce boîtier : tape l’adresse", Toast.LENGTH_SHORT).show()
-            askDestination()
+            openNavigation()
             return
         }
-        runCatching { startActivityForResult(intent, REQUEST_VOICE) }.onFailure { askDestination() }
+        runCatching { startActivityForResult(intent, REQUEST_VOICE) }.onFailure { openNavigation() }
     }
 
     // ——— Cabine, second page: suggestions ———
@@ -2931,7 +2781,8 @@ class HomeActivity : Activity() {
                 setOnClickListener { action() }
             }
             Place.entries.forEach { p ->
-                list.addView(place(p.icon, p.label, "Enregistré dans ${navigation.app().label}") { goToSaved(p) })
+                val own = destination(p)
+                list.addView(place(p.icon, p.label, own?.let(::describe) ?: "Enregistré dans ${navigation.app().label}") { goTo(p) })
             }
             recentDestinations().forEach { target ->
                 list.addView(place(R.drawable.ic_home_location, target, "Récemment") {
@@ -3044,8 +2895,6 @@ class HomeActivity : Activity() {
     private fun activeLimit(): Int? = if (roadMode()) roadLimit else alertSetting().takeIf { it > 0 }
 
     // The last heading while moving, for the traffic ahead once stopped.
-    private var heldBearing: Int? = null
-    private var heldBearingAt = 0L
 
     /** Matches each GPS fix to the road under the car; reads or fetches the map squares around it as it goes. */
     private fun followRoad(fix: android.location.Location, kmh: Int?) {
@@ -3054,7 +2903,6 @@ class HomeActivity : Activity() {
             if (!isDestroyed) ownMap.cameras(roadLimits.cameraList(), roadLimits.cameraZones())
         }
         val bearing = RoadWatch.bearing(fix, kmh)
-        if (bearing != null) { heldBearing = bearing; heldBearingAt = now }
         val road = roadLimits.limitAt(fix.latitude, fix.longitude, bearing)
         // The street under the car, shown on the navigation card when not guiding.
         if (road?.name != currentStreet) {
@@ -3063,24 +2911,7 @@ class HomeActivity : Activity() {
             if (NavWatch.nav.value == null) renderNav(null)
         }
         renderCamera(roadLimits.cameraAhead(fix.latitude, fix.longitude, bearing), kmh)
-        if (roadGauge != null) {
-            // Stopped in a jam the GPS gives no heading: the last one while moving still says which way is ahead.
-            val heading = bearing ?: heldBearing.takeIf { now - heldBearingAt < 10 * 60_000L }
-            // While Maps guides, only as far as its next turn: past it the road followed is not the route any more.
-            val turnAt = NavWatch.nav.value?.let { nav -> Maneuver.meters(nav.step) }
-            val ahead = TrafficAhead.AHEAD_METERS.filter { turnAt == null || it <= turnAt }.mapNotNull { meters ->
-                roadLimits.pointAhead(fix.latitude, fix.longitude, heading, meters.toDouble())?.let { it to meters }
-            }
-            val mapsLeft = Maneuver.meters(NavWatch.nav.value?.distance)
-            val googleKey = prefs.getString(RouteTraffic.KEY, null)?.trim()?.takeIf { it.isNotEmpty() }
-            RouteTraffic.follow(prefs, { body -> googleKey?.let { RouteTraffic.request(this, it, body) } },
-                fix.latitude, fix.longitude, heading, mapsLeft)
-            // TomTom only when Google gives nothing for this trip, to spare its free allowance.
-            if (RouteTraffic.ahead(mapsLeft) == null) {
-                TrafficAhead.follow(prefs.getString(OwnMap.TRAFFIC_KEY, null), fix.latitude to fix.longitude, ahead)
-            }
-            TrafficAhead.drive(kmh, road?.limit)
-        }
+        if (roadGauge != null) TrafficAhead.drive(kmh, road?.limit)
         val limit = road?.limit.takeIf { roadMode() }
         if (limit != roadLimit) {
             roadLimit = limit
@@ -3090,28 +2921,16 @@ class HomeActivity : Activity() {
     }
 
     /**
-     * The road's colour, the worse of TomTom's traffic on the road ahead (with the driver's key; Google Maps keeps the
-     * red of its route line to itself) and the colour Google Maps gives its time left: red when Maps says the trip is
-     * slowed, even where the road under the car is clear.
+     * The road's colour, the worse of what the car's own speed says (Google Maps keeps the red of its route line to
+     * itself) and the colour Google Maps gives its time left: red when Maps says the trip is slowed, even where the
+     * road under the car is clear.
      */
     private fun renderFlow() {
         val maps = lastNav?.flow
-        val left = Maneuver.meters(lastNav?.distance)
         val own = TrafficAhead.ownReading
-        // Google's own traffic along the whole trip, when the destination was picked in Incar Drive with a Google key.
-        val google = RouteTraffic.ahead(left)
-        if (google != null) {
-            roadGauge?.flow = TrafficAhead.worst(google.filter { it.from < 500 }.map { it.flow } + own?.flow)
-            roadGauge?.aheadFlow = google
-            roadGauge?.traffic = TrafficAhead.label(own) ?: RouteTraffic.label(google, RouteTraffic.delayMinutes(left))
-            return
-        }
-        val shown = TrafficAhead.shown
-        roadGauge?.flow = TrafficAhead.worst(listOf(shown?.flow, maps))
+        roadGauge?.flow = TrafficAhead.worst(listOf(own?.flow, maps))
         roadGauge?.aheadFlow = TrafficAhead.flowStretches
-        roadGauge?.traffic = TrafficAhead.label(shown, TrafficAhead.refused)
-            ?: "Clé Google refusée".takeIf { RouteTraffic.refused && RouteTraffic.destination(prefs) != null }
-            ?: "Trafic dense sur le trajet".takeIf { maps == Flow.JAM }
+        roadGauge?.traffic = TrafficAhead.label(own) ?: "Trafic dense sur le trajet".takeIf { maps == Flow.JAM }
     }
 
     private var currentStreet: String? = null
@@ -3710,287 +3529,22 @@ class HomeActivity : Activity() {
         })
     }
 
+    /** The settings, in five tabs so that nothing is more than a short scroll away. */
+    private enum class SettingsTab(val label: String) {
+        SCREEN("Écran"), NAVIGATION("Navigation"), SOUND("Média et son"), DRIVER("Conducteur"), SYSTEM("Système")
+    }
+
     private fun showSettings() {
         val body = column()
-        openPanel(Page.SETTINGS, column().apply {
-            background = sheet()
-            setPadding(dp(18), dp(12), dp(18), dp(10))
-            addView(panelHeader("Réglages", "Incar Drive"))
-            addView(ScrollView(context).apply {
-                isVerticalScrollBarEnabled = false
-                addView(body)
-            }, LinearLayout.LayoutParams(-1, 0, 1f))
-        })
-        body.apply {
-            addView(caps("Conducteur"), wrap().apply { topMargin = dp(10) })
-            addView(row().apply {
-                addView(choices((0 until profiles.count).toList(), profiles.active, { profiles.name(it) }, { null }) { index ->
-                    if (profiles.switchTo(index)) Toast.makeText(this@HomeActivity, "Bienvenue ${profiles.name(index)}", Toast.LENGTH_SHORT).show()
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(headerButton("Renommer") { renameDriver() }, LinearLayout.LayoutParams(-2, dp(46)))
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-            addView(label("Chaque conducteur garde son compteur, ses couleurs, Maison, Travail, sa carte, sa barre d’applis et son alerte de vitesse.",
-                12, muted).apply { maxLines = 2 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-            addView(caps("Thème"), wrap().apply { topMargin = dp(14) })
-            addView(choices(Appearance.entries, Appearance.restore(prefs), { it.label }, { null }) {
-                prefs.edit().putString(APPEARANCE, it.name).apply()
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-            addView(caps("Style de l’écran"), wrap().apply { topMargin = dp(14) })
-            addView(choices(listOf(CLASSIC, STUDIO, CABIN), if (cabin) CABIN else if (studio) STUDIO else CLASSIC,
-                { when (it) { STUDIO -> "Studio"; CABIN -> "Cabine"; else -> "Classique" } }, { null }) {
-                prefs.edit().putString(LOOK, it).apply()
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-            addView(label("Studio : route à gauche, carte, média. Cabine : conduite assistée, carte avec recherche, grand lecteur.",
-                12, muted).apply { maxLines = 2 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-            if (cabin) {
-                addView(caps("Virages de la route (gyroscope)"), wrap().apply { topMargin = dp(14) })
-                addView(choices(listOf(false, true), prefs.getBoolean(INVERT_TURNS, false),
-                    { if (it) "Inversés" else "Normaux" }, { null }) {
-                    prefs.edit().putBoolean(INVERT_TURNS, it).apply()
-                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-                addView(label("Si la route de gauche se courbe du mauvais côté dans les virages, choisis « Inversés ».",
-                    12, muted).apply { maxLines = 2 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-                addView(caps("Cabine toujours sombre (comme le SU7)"), wrap().apply { topMargin = dp(14) })
-                addView(choices(listOf(false, true), prefs.getBoolean(CABIN_DARK, false),
-                    { if (it) "Oui" else "Non, suivre le thème" }, { null }) {
-                    prefs.edit().putBoolean(CABIN_DARK, it).apply()
-                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-                addView(caps("Fond de la Cabine"), wrap().apply { topMargin = dp(14) })
-                addView(choices(listOf(SOFT, WALLPAPER), if (cabinWallpaper) WALLPAPER else SOFT,
-                    { if (it == WALLPAPER) "Fond d’écran Android" else "Dégradé doux" }, { null }) {
-                    prefs.edit().putString(CABIN_BACK, it).apply()
-                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-            }
-            addView(caps("Couleur du tableau de bord"), wrap().apply { topMargin = dp(14) })
-            addView(accentPicker(), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-            addView(caps("Ville (météo et salat)"), wrap().apply { topMargin = dp(14) })
-            addView(label(info.city.value.label + "  ›", 17, text, 700).apply {
-                setPadding(0, dp(10), 0, dp(10))
-                setOnClickListener { anchor ->
-                    PopupMenu(this@HomeActivity, anchor).apply {
-                        RadioCity.entries.forEach { city -> menu.add(city.label) }
-                        setOnMenuItemClickListener { item ->
-                            RadioCity.entries.firstOrNull { it.label == item.title }?.let { city ->
-                                prefs.edit().putString(CITY, city.name).apply()
-                                info.choose(city)
-                                (anchor as TextView).text = city.label + "  ›"
-                                renderPrayer()
-                            }
-                            true
-                        }
-                    }.show()
-                }
-            })
-            addView(caps("Compteur de vitesse"), wrap().apply { topMargin = dp(6) })
-            val speedStyle = prefs.getString(SPEED_STYLE, ROAD) ?: ROAD
-            val styleNames = mapOf(ROAD to "Route", DIAL to "Cadran", BrandGauge.Style.ELECTRIC.name to "Électrique",
-                BrandGauge.Style.FACET.name to "Angulaire", BrandGauge.Style.VIRTUAL.name to "Virtuel",
-                BrandGauge.Style.ELEGANT.name to "Élégant")
-            styleNames.keys.chunked(3).forEachIndexed { index, group ->
-                addView(choices(group, speedStyle, { styleNames.getValue(it) }, { null }) {
-                    prefs.edit().putString(SPEED_STYLE, it).apply()
-                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); if (index == 1) bottomMargin = dp(12) })
-            }
-            addView(label("Couleur de la voiture (compteur Route)", 13, text, 700), wrap().apply { topMargin = dp(2) })
-            addView(choices(CAR_COLORS.keys.toList(), CAR_COLORS.entries.firstOrNull { it.value == carColor() }?.key ?: "Blanc",
-                { it }, { CAR_COLORS[it] }) {
-                prefs.edit().putInt(CAR_COLOR, CAR_COLORS.getValue(it)).apply()
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(12) })
-            addView(caps("Navigation"), wrap().apply { topMargin = dp(6) })
-            addView(row().apply {
-                gravity = Gravity.FILL
-                val current = navigation.app()
-                NavApp.entries.forEachIndexed { index, app ->
-                    val selected = app == current
-                    addView(label(app.label, 15, if (selected) onAccent else text, 700).apply {
-                        gravity = Gravity.CENTER
-                        background = pressable(GradientDrawable().apply {
-                            cornerRadius = dp(12).toFloat()
-                            setColor(if (selected) accent else getColor(R.color.home_chip))
-                            if (!selected) setStroke(dp(1), getColor(R.color.home_card_border))
-                        }, 12)
-                        setOnClickListener {
-                            if (packageManager.getLaunchIntentForPackage(app.packageName) == null) {
-                                Toast.makeText(this@HomeActivity, "${app.label} n’est pas installé.", Toast.LENGTH_LONG).show()
-                            } else {
-                                navigation.choose(app)
-                                renderNav(NavWatch.nav.value)
-                                renderPlaces()
-                                showSettings()
-                            }
-                        }
-                    }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { if (index > 0) marginStart = dp(8) })
-                }
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-            addView(label("À droite de l’accueil", 13, text, 700), wrap().apply { topMargin = dp(10) })
-            val rightNow = if (!mapOnHome()) "favorites" else mapSource()
-            val rightNames = linkedMapOf(MAPS_APP to "Appli Maps", GOOGLE_WEB to "Maps web", WAZE_MAP to "Waze",
-                OWN_MAP to "Carte", MAPS_WIDGET to "Widget", "favorites" to "Favoris")
-            rightNames.keys.chunked(3).forEach { group ->
-                addView(choices(group, rightNow, { rightNames.getValue(it) }, { null }) {
-                    prefs.edit().putBoolean(MAP_ON_HOME, it != "favorites")
-                        .apply { if (it != "favorites") putString(MAP_SOURCE, it) }.apply()
-                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-            }
-            addView(label("Appli Maps : un cadre où la petite fenêtre de l’appli Google Maps vient se poser pendant le guidage ; " +
-                "l’accueil revient tout seul quand le guidage démarre · " +
-                "Maps web : le site de Google Maps avec son trafic · Waze : la carte web de Waze · " +
-                "Carte : celle d’Incar Drive (OpenStreetMap), avec les radars et la consigne de Maps · Widget : celui de Google Maps, s’il a la position",
-                11, muted).apply { maxLines = 5 },
-                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-            val hasTraffic = !prefs.getString(OwnMap.TRAFFIC_KEY, null).isNullOrBlank()
-            addView(label(if (hasTraffic) "Trafic en direct sur la carte : activé  ›" else "Ajouter le trafic en direct sur la carte  ›",
-                14, if (hasTraffic) text else accent, 700).apply {
-                setPadding(0, dp(10), 0, dp(6))
-                setOnClickListener { askTrafficKey() }
-            })
-            val hasGoogle = !prefs.getString(RouteTraffic.KEY, null).isNullOrBlank()
-            addView(label(if (hasGoogle) "Trafic Google sur l’itinéraire : activé  ›" else "Ajouter le trafic Google sur l’itinéraire  ›",
-                14, if (hasGoogle) text else accent, 700).apply {
-                setPadding(0, dp(4), 0, dp(6))
-                setOnClickListener { askGoogleKey() }
-            })
-            // Google Maps' own small window (picture-in-picture) during guidance: it is Maps' feature, allowed per app
-            // in Android's settings; this row opens Maps' app page there and explains the two steps.
-            addView(row().apply {
-                background = pressable(GradientDrawable().apply {
-                    cornerRadius = dp(12).toFloat()
-                    setColor(getColor(R.color.home_chip))
-                    setStroke(dp(1), getColor(R.color.home_card_border))
-                }, 12)
-                setPadding(dp(14), 0, dp(14), 0)
-                addView(column().apply {
-                    addView(label("Petite fenêtre Google Maps", 15, text, 700))
-                    addView(label("Pendant un guidage, Accueil garde Maps en petite fenêtre, si le boîtier l’affiche", 11, muted)
-                        .apply { maxLines = 2 }, wrap().apply { topMargin = dp(2) })
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(label("›", 18, accent, 700), wrap().apply { marginStart = dp(12) })
-                setOnClickListener {
-                    AlertDialog.Builder(this@HomeActivity)
-                        .setTitle("Petite fenêtre Google Maps")
-                        .setMessage("1. Dans la page de Google Maps, ouvre « Picture-in-picture » (ou « Image dans l’image ») " +
-                            "et autorise-la.\n2. Lance un itinéraire dans Maps, puis appuie sur Accueil : Maps reste en petite " +
-                            "fenêtre au-dessus d’Incar Drive, déplaçable au doigt.\n\nSi rien n’apparaît, le boîtier n’affiche " +
-                            "pas ces fenêtres : la bulle de guidage d’Incar Drive prend le relais.")
-                        .setPositiveButton("Ouvrir Google Maps dans Android") { _, _ ->
-                            startSafely(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                android.net.Uri.parse("package:${AppLinks.MAPS}")))
-                        }
-                        .setNegativeButton("Fermer", null)
-                        .show()
-                }
-            }, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(8) })
-            val bubbleOn = prefs.getBoolean(NavBubble.ENABLED, true) && Settings.canDrawOverlays(this@HomeActivity)
-            addView(row().apply {
-                background = pressable(GradientDrawable().apply {
-                    cornerRadius = dp(12).toFloat()
-                    setColor(getColor(R.color.home_chip))
-                    setStroke(dp(1), getColor(R.color.home_card_border))
-                }, 12)
-                setPadding(dp(14), 0, dp(14), 0)
-                addView(column().apply {
-                    addView(label("Bulle de guidage", 15, text, 700))
-                    addView(label("Flèche, distance et arrivée au-dessus des autres applis pendant un itinéraire", 11, muted)
-                        .apply { maxLines = 2 }, wrap().apply { topMargin = dp(2) })
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(label(if (bubbleOn) "ON" else "OFF", 14, accent, 700), wrap().apply { marginStart = dp(12) })
-                setOnClickListener {
-                    if (!Settings.canDrawOverlays(this@HomeActivity)) {
-                        // Android's « display over other apps » for Incar Drive; the bubble starts once it is allowed.
-                        prefs.edit().putBoolean(NavBubble.ENABLED, true).apply()
-                        startSafely(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
-                    } else {
-                        prefs.edit().putBoolean(NavBubble.ENABLED, !bubbleOn).apply()
-                        showSettings()
-                    }
-                }
-            }, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(8) })
-            addView(caps("Destinations"), wrap().apply { topMargin = dp(12) })
-            Place.entries.forEach { place ->
-                addView(row().apply {
-                    background = pressable(GradientDrawable().apply {
-                        cornerRadius = dp(12).toFloat()
-                        setColor(getColor(R.color.home_chip))
-                        setStroke(dp(1), getColor(R.color.home_card_border))
-                    }, 12)
-                    setPadding(dp(14), 0, dp(14), 0)
-                    addView(ImageView(context).apply {
-                        setImageResource(place.icon)
-                        imageTintList = ColorStateList.valueOf(text)
-                    }, LinearLayout.LayoutParams(dp(20), dp(20)))
-                    addView(label(place.label, 15, text, 700), wrap().apply { marginStart = dp(12) })
-                    addView(label(describe(destination(place)) + "  ›", 14, muted, 500).apply { gravity = Gravity.END },
-                        LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(16) })
-                    setOnClickListener { editPlace(place) { showSettings() } }
-                }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
-            }
-            (myPlaces().map { it } + listOf<SavedNumber?>(null)).forEach { saved ->
-                addView(row().apply {
-                    background = pressable(GradientDrawable().apply {
-                        cornerRadius = dp(12).toFloat()
-                        setColor(getColor(R.color.home_chip))
-                        setStroke(dp(1), getColor(R.color.home_card_border))
-                    }, 12)
-                    setPadding(dp(14), 0, dp(14), 0)
-                    addView(ImageView(context).apply {
-                        setImageResource(if (saved == null) R.drawable.ic_home_add else R.drawable.ic_home_location)
-                        imageTintList = ColorStateList.valueOf(text)
-                    }, LinearLayout.LayoutParams(dp(20), dp(20)))
-                    addView(label(saved?.name ?: "Ajouter un lieu", 15, text, 700), wrap().apply { marginStart = dp(12) })
-                    addView(label((saved?.let { describe(it.number) } ?: "Mosquée, famille, salle de sport…") + "  ›", 14, muted, 500)
-                        .apply { gravity = Gravity.END }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(16) })
-                    setOnClickListener { editMyPlace(saved) { showSettings() } }
-                }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
-            }
-            addView(caps("Média"), wrap().apply { topMargin = dp(14) })
-            addView(row().apply {
-                background = pressable(GradientDrawable().apply {
-                    cornerRadius = dp(12).toFloat()
-                    setColor(getColor(R.color.home_chip))
-                    setStroke(dp(1), getColor(R.color.home_card_border))
-                }, 12)
-                setPadding(dp(14), 0, dp(14), 0)
-                addView(column().apply {
-                    addView(label("Reprise au démarrage", 15, text, 700))
-                    addView(label("Relance la dernière appli écoutée (${mediaResume.last?.let(::appLabel) ?: "Radio Maroc"}) quand le " +
-                        "boîtier démarre, sans appuyer sur Lecture", 11, muted).apply { maxLines = 2 }, wrap().apply { topMargin = dp(2) })
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                val state = label(if (mediaResume.enabled) "ON" else "OFF", 14, accent, 700)
-                addView(state, wrap().apply { marginStart = dp(12) })
-                setOnClickListener {
-                    mediaResume.enabled = !mediaResume.enabled
-                    state.text = if (mediaResume.enabled) "ON" else "OFF"
-                }
-            }, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(8) })
-            addView(caps("Effets sonores"), wrap().apply { topMargin = dp(14) })
-            fun settingRow(title: String, detail: String, value: String, action: (TextView) -> Unit) = row().apply {
-                background = pressable(GradientDrawable().apply {
-                    cornerRadius = dp(12).toFloat()
-                    setColor(getColor(R.color.home_chip))
-                    setStroke(dp(1), getColor(R.color.home_card_border))
-                }, 12)
-                setPadding(dp(14), 0, dp(14), 0)
-                addView(column().apply {
-                    addView(label(title, 15, text, 700))
-                    addView(label(detail, 11, muted), wrap().apply { topMargin = dp(2) })
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                val state = label(value, 14, accent, 700)
-                addView(state, wrap().apply { marginStart = dp(12) })
-                setOnClickListener { action(state) }
-            }
-            addView(settingRow("Clics de l’interface", "Son discret à chaque appui, comme Radio Maroc",
-                if (clicks.enabled) "ON" else "OFF") { state ->
-                val enabled = !clicks.enabled
-                clicks.enabled = enabled
-                prefs.edit().putBoolean(CLICKS, enabled).apply()
-                state.text = if (enabled) "ON" else "OFF"
-            }, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
-            // ÉGALISEUR: the radio's three profiles, for all the head unit's sound.
-            addView(caps("Égaliseur", muted), wrap().apply { topMargin = dp(12) })
-            val soundStatus = label("", 11, muted)
-            val profiles = mutableMapOf<SoundProfile, TextView>()
-            fun markProfiles(current: SoundProfile) = profiles.forEach { (profile, view) ->
-                val selected = profile == current
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(body)
+        }
+        val tabs = mutableMapOf<SettingsTab, TextView>()
+        fun open(tab: SettingsTab) {
+            settingsTab = tab.ordinal
+            tabs.forEach { (key, view) ->
+                val selected = key == tab
                 view.setTextColor(if (selected) onAccent else text)
                 view.background = pressable(GradientDrawable().apply {
                     cornerRadius = dp(12).toFloat()
@@ -3998,122 +3552,297 @@ class HomeActivity : Activity() {
                     if (!selected) setStroke(dp(1), getColor(R.color.home_card_border))
                 }, 12)
             }
+            if (::updatesUi.isInitialized) updatesUi.observe(null)
+            body.removeAllViews()
+            when (tab) {
+                SettingsTab.SCREEN -> body.screenSettings()
+                SettingsTab.NAVIGATION -> body.navigationSettings()
+                SettingsTab.SOUND -> body.soundSettings()
+                SettingsTab.DRIVER -> body.driverSettings()
+                SettingsTab.SYSTEM -> body.systemSettings()
+            }
+            scroll.scrollTo(0, 0)
+        }
+        openPanel(Page.SETTINGS, column().apply {
+            background = sheet()
+            setPadding(dp(18), dp(12), dp(18), dp(10))
+            addView(panelHeader("Réglages", null))
             addView(row().apply {
-                gravity = Gravity.FILL
-                SoundProfile.entries.forEachIndexed { index, profile ->
-                    val view = label(profile.label, 15, text, 700).apply {
+                SettingsTab.entries.forEachIndexed { index, tab ->
+                    val view = label(tab.label, 14, text, 700).apply {
                         gravity = Gravity.CENTER
-                        setOnClickListener {
-                            val applied = SoundEffects.apply(profile)
-                            if (applied) prefs.edit().putString(SOUND_PROFILE, profile.name).apply()
-                            markProfiles(if (applied) profile else SoundProfile.NORMAL)
-                            soundStatus.text = if (applied) "Appliqué à tout le son du boîtier"
-                                else "Ce boîtier n’autorise pas l’égaliseur pour tout le son"
-                        }
+                        maxLines = 1
+                        setOnClickListener { open(tab) }
                     }
-                    profiles[profile] = view
-                    addView(view, LinearLayout.LayoutParams(0, dp(46), 1f).apply { if (index > 0) marginStart = dp(8) })
+                    tabs[tab] = view
+                    addView(view, LinearLayout.LayoutParams(0, dp(42), 1f).apply { if (index > 0) marginStart = dp(6) })
                 }
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-            markProfiles(soundProfile())
-            soundStatus.text = "Normal, Basses ou Voix, comme dans Radio Maroc"
-            addView(soundStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-            val equalizer = ClickSound.equalizerIntent(this@HomeActivity)
-            addView(settingRow("Dolby", if (equalizer != null) "Effets sonores du boîtier" else "Indisponible sur cet appareil",
-                if (equalizer != null) "›" else "—") {
-                if (equalizer != null) startSafely(equalizer)
-                else Toast.makeText(this@HomeActivity, "Ce boîtier ne propose pas de réglage Dolby aux applis.", Toast.LENGTH_LONG).show()
-            }, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
-            // POINT D'ACCÈS: Android lets only the head unit's own apps switch it on; Incar Drive offers its screen.
-            addView(caps("Point d’accès"), wrap().apply { topMargin = dp(14) })
-            addView(settingRow("Rappel au démarrage", "Une bulle ouvre l’écran du point d’accès quand la voiture démarre",
-                if (HotspotReminder.enabled(this@HomeActivity)) "ON" else "OFF") { state ->
-                val enabled = !HotspotReminder.enabled(this@HomeActivity)
-                HotspotReminder.setEnabled(this@HomeActivity, enabled)
-                state.text = if (enabled) "ON" else "OFF"
-            }, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
-            // DIAGNOSTIC D'APPEL: what the phone app shows during a test call, to see why the call strip does or not appear.
-            addView(caps("Diagnostic d’appel"), wrap().apply { topMargin = dp(14) })
-            val callLines = label("", 11, text).apply {
-                typeface = android.graphics.Typeface.MONOSPACE
-                isSingleLine = false
-                maxLines = 80
-                ellipsize = null
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(4) })
+            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        })
+        open(SettingsTab.entries[settingsTab])
+    }
+
+    private fun LinearLayout.section(title: String) = addView(caps(title), wrap().apply { topMargin = dp(12) })
+
+    private fun LinearLayout.hint(words: String) = addView(label(words, 12, muted).apply { maxLines = 2 },
+        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+
+    private fun <T> LinearLayout.pick(all: List<T>, current: T, name: (T) -> String, swatch: (T) -> Int?, picked: (T) -> Unit) =
+        addView(choices(all, current, name, swatch, picked), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+
+    private fun settingCard() = row().apply {
+        background = pressable(GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(getColor(R.color.home_chip))
+            setStroke(dp(1), getColor(R.color.home_card_border))
+        }, 12)
+        setPadding(dp(14), 0, dp(14), 0)
+    }
+
+    /** A row with a title, a word of explanation and its state (ON, OFF, ›) on the right. */
+    private fun LinearLayout.setting(title: String, detail: String, value: String, action: (TextView) -> Unit) =
+        addView(settingCard().apply {
+            val state = label(value, 14, accent, 700)
+            addView(column().apply {
+                addView(label(title, 15, text, 700))
+                addView(label(detail, 11, muted).apply { maxLines = 2 }, wrap().apply { topMargin = dp(2) })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(state, wrap().apply { marginStart = dp(12) })
+            setOnClickListener { action(state) }
+        }, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(8) })
+
+    private fun LinearLayout.screenSettings() {
+        section("Style de l’écran")
+        pick(listOf(CLASSIC, STUDIO, CABIN), if (cabin) CABIN else if (studio) STUDIO else CLASSIC,
+            { when (it) { STUDIO -> "Studio"; CABIN -> "Cabine"; else -> "Classique" } }, { null }) {
+            prefs.edit().putString(LOOK, it).apply()
+        }
+        section("Thème")
+        pick(Appearance.entries, Appearance.restore(prefs), { it.label }, { null }) {
+            prefs.edit().putString(APPEARANCE, it.name).apply()
+        }
+        if (cabin) {
+            section("Cabine toujours sombre (comme le SU7)")
+            pick(listOf(false, true), prefs.getBoolean(CABIN_DARK, false), { if (it) "Oui" else "Non, suivre le thème" }, { null }) {
+                prefs.edit().putBoolean(CABIN_DARK, it).apply()
             }
-            fun showCallLines() {
-                val lines = CallDiagnostic.lines(this@HomeActivity)
-                callLines.text = if (lines.isEmpty()) "Aucune notification notée. Fais un appel de test, puis reviens ici."
-                    else lines.joinToString("\n\n")
+            section("Fond de la Cabine")
+            pick(listOf(SOFT, WALLPAPER), if (cabinWallpaper) WALLPAPER else SOFT,
+                { if (it == WALLPAPER) "Fond d’écran Android" else "Dégradé doux" }, { null }) {
+                prefs.edit().putString(CABIN_BACK, it).apply()
             }
-            addView(settingRow("Notifications pendant un appel", "Appli, type et boutons, sans nom ni numéro", "Effacer") {
-                CallDiagnostic.clear(this@HomeActivity)
-                showCallLines()
-            }, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
-            showCallLines()
-            CallDiagnostic.changed = { runOnUiThread { if (!isDestroyed) showCallLines() } }
-            addView(callLines, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-            addView(caps("Mises à jour"), wrap().apply { topMargin = dp(14) })
-            addView(row().apply {
-                val message = label("", 14, text, 600).apply { maxLines = 2 }
-                val action = label("", 14, onAccent, 700).apply {
+        }
+        section(if (studio) "Au milieu de l’accueil" else "À droite de l’accueil")
+        pick(listOf(true, false), mapOnHome(), { if (it) "Carte" else "Favoris" }, { null }) {
+            prefs.edit().putBoolean(MAP_ON_HOME, it).apply()
+        }
+        section("Couleur du tableau de bord")
+        addView(accentPicker(), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        section("Compteur de vitesse")
+        val speedStyle = prefs.getString(SPEED_STYLE, ROAD) ?: ROAD
+        val styleNames = mapOf(ROAD to if (cabin) "Conduite assistée" else "Route", DIAL to "Cadran",
+            BrandGauge.Style.ELECTRIC.name to "Électrique", BrandGauge.Style.FACET.name to "Angulaire",
+            BrandGauge.Style.VIRTUAL.name to "Virtuel", BrandGauge.Style.ELEGANT.name to "Élégant")
+        styleNames.keys.chunked(3).forEach { group ->
+            pick(group, speedStyle, { styleNames.getValue(it) }, { null }) { prefs.edit().putString(SPEED_STYLE, it).apply() }
+        }
+        section("Couleur de la voiture")
+        pick(CAR_COLORS.keys.toList(), CAR_COLORS.entries.firstOrNull { it.value == carColor() }?.key ?: "Blanc",
+            { it }, { CAR_COLORS[it] }) {
+            prefs.edit().putInt(CAR_COLOR, CAR_COLORS.getValue(it)).apply()
+        }
+        setting(if (carLogo.chosen) "Changer le logo de la voiture" else "Logo sur la voiture",
+            "Une image du boîtier, posée sur la voiture du compteur", "›") { carLogo.pick() }
+        if (carLogo.chosen) setting("Retirer le logo", "La voiture sans image", "›") { carLogo.remove(); recreate() }
+        if (cabin) {
+            section("Virages de la route (gyroscope)")
+            pick(listOf(false, true), prefs.getBoolean(INVERT_TURNS, false), { if (it) "Inversés" else "Normaux" }, { null }) {
+                prefs.edit().putBoolean(INVERT_TURNS, it).apply()
+            }
+            hint("Si la route de gauche se courbe du mauvais côté dans les virages, choisis « Inversés ».")
+        }
+    }
+
+    private fun LinearLayout.navigationSettings() {
+        section("Appli de navigation")
+        addView(row().apply {
+            val current = navigation.app()
+            NavApp.entries.forEachIndexed { index, app ->
+                val selected = app == current
+                addView(label(app.label, 15, if (selected) onAccent else text, 700).apply {
                     gravity = Gravity.CENTER
-                    setPadding(dp(16), 0, dp(16), 0)
                     background = pressable(GradientDrawable().apply {
                         cornerRadius = dp(12).toFloat()
-                        setColor(accent)
+                        setColor(if (selected) accent else getColor(R.color.home_chip))
+                        if (!selected) setStroke(dp(1), getColor(R.color.home_card_border))
                     }, 12)
-                    setOnClickListener { scope?.let(updatesUi::primaryAction) }
-                }
-                addView(column().apply {
-                    addView(message)
-                    addView(label("Version installée ${updatesUi.installedVersion} · vérifiée et signée, via GitHub", 11, muted),
-                        wrap().apply { topMargin = dp(2) })
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(action, LinearLayout.LayoutParams(-2, dp(40)).apply { marginStart = dp(10) })
-                updatesUi.observe { state ->
-                    message.text = state.message
-                    action.text = updatesUi.actionLabel(state)
-                }
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-            addView(caps("Écran d’accueil"), wrap().apply { topMargin = dp(14) })
-            fun imageRow(image: CarLogo, choose: String, change: String) = row().apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(10), 0, dp(6))
-                addView(label(if (image.chosen) change else choose, 14, text, 700).apply {
-                    setOnClickListener { image.pick() }
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                if (image.chosen) addView(label("Retirer", 14, accent, 700).apply {
-                    setPadding(dp(12), 0, 0, 0)
-                    setOnClickListener { image.remove(); recreate() }
-                })
+                    setOnClickListener {
+                        if (packageManager.getLaunchIntentForPackage(app.packageName) == null) {
+                            Toast.makeText(this@HomeActivity, "${app.label} n’est pas installé.", Toast.LENGTH_LONG).show()
+                        } else {
+                            navigation.choose(app)
+                            renderNav(NavWatch.nav.value)
+                            renderPlaces()
+                            showSettings()
+                        }
+                    }
+                }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { if (index > 0) marginStart = dp(8) })
             }
-            addView(imageRow(carLogo, "Logo sur la voiture du compteur  ›", "Changer le logo de la voiture  ›"))
-            // No photo on the head unit? Incar Drive fetches the Toyota emblem itself, in silver, with a HYBRID badge.
-            addView(label("Télécharger le logo Toyota argent  ›", 14, accent, 700).apply {
-                setPadding(0, dp(10), 0, dp(6))
-                setOnClickListener { downloadToyotaLogo() }
-            })
-            addView(label(if (isDefaultHome()) "Incar Drive est l’écran d’accueil par défaut" else "Définir Incar Drive par défaut  ›",
-                14, if (isDefaultHome()) muted else text, 700).apply {
-                setPadding(0, dp(10), 0, dp(6))
-                if (!isDefaultHome()) setOnClickListener { askDefaultHome() }
-            })
-            addView(row().apply {
-                gravity = Gravity.FILL
-                fun button(title: String, action: () -> Unit) = label(title, 15, text, 700).apply {
-                    gravity = Gravity.CENTER
-                    background = pressable(GradientDrawable().apply {
-                        cornerRadius = dp(14).toFloat()
-                        setColor(getColor(R.color.home_chip))
-                    }, 14)
-                    setOnClickListener { action() }
-                }
-                addView(button("Réglages Android  ›") { startSafely(Intent(Settings.ACTION_SETTINGS)) },
-                    LinearLayout.LayoutParams(0, -1, 1f))
-                addView(button("Réglages Incarlink  ›") { openOemSettings() },
-                    LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(8) })
-            }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(12) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        val bubbleOn = prefs.getBoolean(NavBubble.ENABLED, true) && Settings.canDrawOverlays(this@HomeActivity)
+        setting("Bulle de guidage", "Flèche, distance et arrivée au-dessus des autres applis pendant un itinéraire",
+            if (bubbleOn) "ON" else "OFF") {
+            if (!Settings.canDrawOverlays(this@HomeActivity)) {
+                // Android's « display over other apps » for Incar Drive; the bubble starts once it is allowed.
+                prefs.edit().putBoolean(NavBubble.ENABLED, true).apply()
+                startSafely(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
+            } else {
+                prefs.edit().putBoolean(NavBubble.ENABLED, !bubbleOn).apply()
+                showSettings()
+            }
         }
+        section("Destinations")
+        Place.entries.forEach { place ->
+            addView(settingCard().apply {
+                addView(ImageView(context).apply {
+                    setImageResource(place.icon)
+                    imageTintList = ColorStateList.valueOf(text)
+                }, LinearLayout.LayoutParams(dp(20), dp(20)))
+                addView(label(place.label, 15, text, 700), wrap().apply { marginStart = dp(12) })
+                addView(label(describe(destination(place)) + "  ›", 14, muted, 500).apply { gravity = Gravity.END },
+                    LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(16) })
+                setOnClickListener { editPlace(place) { showSettings() } }
+            }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
+        }
+        (myPlaces() + listOf<SavedNumber?>(null)).forEach { saved ->
+            addView(settingCard().apply {
+                addView(ImageView(context).apply {
+                    setImageResource(if (saved == null) R.drawable.ic_home_add else R.drawable.ic_home_location)
+                    imageTintList = ColorStateList.valueOf(text)
+                }, LinearLayout.LayoutParams(dp(20), dp(20)))
+                addView(label(saved?.name ?: "Ajouter un lieu", 15, text, 700), wrap().apply { marginStart = dp(12) })
+                addView(label((saved?.let { describe(it.number) } ?: "Mosquée, famille, salle de sport…") + "  ›", 14, muted, 500)
+                    .apply { gravity = Gravity.END }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(16) })
+                setOnClickListener { editMyPlace(saved) { showSettings() } }
+            }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
+        }
+        section("Ville (météo et salat)")
+        addView(label(info.city.value.label + "  ›", 17, text, 700).apply {
+            setPadding(0, dp(10), 0, dp(10))
+            setOnClickListener { anchor ->
+                PopupMenu(this@HomeActivity, anchor).apply {
+                    RadioCity.entries.forEach { city -> menu.add(city.label) }
+                    setOnMenuItemClickListener { item ->
+                        RadioCity.entries.firstOrNull { it.label == item.title }?.let { city ->
+                            prefs.edit().putString(CITY, city.name).apply()
+                            info.choose(city)
+                            (anchor as TextView).text = city.label + "  ›"
+                            renderPrayer()
+                        }
+                        true
+                    }
+                }.show()
+            }
+        })
+    }
+
+    private fun LinearLayout.soundSettings() {
+        section("Média")
+        setting("Reprise au démarrage", "Relance la dernière appli écoutée (${mediaResume.last?.let(::appLabel) ?: "Radio Maroc"}) " +
+            "quand le boîtier démarre, sans appuyer sur Lecture", if (mediaResume.enabled) "ON" else "OFF") { state ->
+            mediaResume.enabled = !mediaResume.enabled
+            state.text = if (mediaResume.enabled) "ON" else "OFF"
+        }
+        setting("Clics de l’interface", "Son discret à chaque appui, comme Radio Maroc", if (clicks.enabled) "ON" else "OFF") { state ->
+            val enabled = !clicks.enabled
+            clicks.enabled = enabled
+            prefs.edit().putBoolean(CLICKS, enabled).apply()
+            state.text = if (enabled) "ON" else "OFF"
+        }
+        // ÉGALISEUR: the radio's three profiles, for all the head unit's sound.
+        section("Égaliseur")
+        val soundStatus = label("Normal, Basses ou Voix, comme dans Radio Maroc", 11, muted)
+        val views = mutableMapOf<SoundProfile, TextView>()
+        fun markProfiles(current: SoundProfile) = views.forEach { (profile, view) ->
+            val selected = profile == current
+            view.setTextColor(if (selected) onAccent else text)
+            view.background = pressable(GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(if (selected) accent else getColor(R.color.home_chip))
+                if (!selected) setStroke(dp(1), getColor(R.color.home_card_border))
+            }, 12)
+        }
+        addView(row().apply {
+            SoundProfile.entries.forEachIndexed { index, profile ->
+                val view = label(profile.label, 15, text, 700).apply {
+                    gravity = Gravity.CENTER
+                    setOnClickListener {
+                        val applied = SoundEffects.apply(profile)
+                        if (applied) prefs.edit().putString(SOUND_PROFILE, profile.name).apply()
+                        markProfiles(if (applied) profile else SoundProfile.NORMAL)
+                        soundStatus.text = if (applied) "Appliqué à tout le son du boîtier"
+                            else "Ce boîtier n’autorise pas l’égaliseur pour tout le son"
+                    }
+                }
+                views[profile] = view
+                addView(view, LinearLayout.LayoutParams(0, dp(46), 1f).apply { if (index > 0) marginStart = dp(8) })
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        markProfiles(soundProfile())
+        addView(soundStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+    }
+
+    private fun LinearLayout.driverSettings() {
+        section("Qui conduit")
+        addView(row().apply {
+            addView(choices((0 until profiles.count).toList(), profiles.active, { profiles.name(it) }, { null }) { index ->
+                if (profiles.switchTo(index)) Toast.makeText(this@HomeActivity, "Bienvenue ${profiles.name(index)}", Toast.LENGTH_SHORT).show()
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(headerButton("Renommer") { renameDriver() }, LinearLayout.LayoutParams(-2, dp(46)))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        hint("Chaque conducteur garde son compteur, ses couleurs, Maison, Travail, sa barre d’applis et son alerte de vitesse.")
+    }
+
+    private fun LinearLayout.systemSettings() {
+        section("Mises à jour")
+        addView(row().apply {
+            val message = label("", 14, text, 600).apply { maxLines = 2 }
+            val action = label("", 14, onAccent, 700).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(16), 0, dp(16), 0)
+                background = pressable(GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(accent)
+                }, 12)
+                setOnClickListener { scope?.let(updatesUi::primaryAction) }
+            }
+            addView(column().apply {
+                addView(message)
+                addView(label("Version installée ${updatesUi.installedVersion} · vérifiée et signée, via GitHub", 11, muted),
+                    wrap().apply { topMargin = dp(2) })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(action, LinearLayout.LayoutParams(-2, dp(40)).apply { marginStart = dp(10) })
+            updatesUi.observe { state ->
+                message.text = state.message
+                action.text = updatesUi.actionLabel(state)
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        section("Démarrage")
+        setting(if (isDefaultHome()) "Écran d’accueil par défaut" else "Définir Incar Drive par défaut",
+            "Ce que le bouton Accueil ouvre", if (isDefaultHome()) "ON" else "›") { if (!isDefaultHome()) askDefaultHome() }
+        // POINT D'ACCÈS: Android lets only the head unit's own apps switch it on; Incar Drive offers its screen.
+        setting("Rappel du point d’accès", "Une bulle ouvre l’écran du point d’accès quand la voiture démarre",
+            if (HotspotReminder.enabled(this@HomeActivity)) "ON" else "OFF") { state ->
+            val enabled = !HotspotReminder.enabled(this@HomeActivity)
+            HotspotReminder.setEnabled(this@HomeActivity, enabled)
+            state.text = if (enabled) "ON" else "OFF"
+        }
+        section("Boîtier")
+        setting("Réglages Android", "Wi-Fi, Bluetooth, applications, autorisations", "›") {
+            startSafely(Intent(Settings.ACTION_SETTINGS))
+        }
+        setting("Réglages Incarlink", "L’appli de réglages du fabricant", "›") { openOemSettings() }
     }
 
     /**
@@ -4214,14 +3943,10 @@ class HomeActivity : Activity() {
         const val SOUND_PROFILE = "sound_profile"
         const val MY_PLACES = "my_places"
         const val MAP_ON_HOME = "map_on_home"
+        private var reopenSettings = false
+        private var settingsTab = 0
         // The welcome scene plays once per start of the app's process, not at every theme change.
         private var welcomed = false
-        const val MAP_SOURCE = "map_source"
-        const val OWN_MAP = "own"
-        const val MAPS_WIDGET = "widget"
-        const val WAZE_MAP = "waze"
-        const val MAPS_APP = "maps_app"
-        const val GOOGLE_WEB = "google_web"
         const val PREFS = "incar_drive_home"
         const val APPEARANCE = "appearance"
         /** 1 November 2026: a clock before this has not been set yet. */

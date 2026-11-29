@@ -66,7 +66,6 @@ class MediaAccessService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        CallDiagnostic.record(this, sbn)
         // The guidance changes every few metres: its own notification is read at once, without asking Android for
         // the whole list again each time.
         if (NavWatch.post(sbn, this)) {
@@ -83,10 +82,9 @@ class MediaAccessService : NotificationListenerService() {
 
     private fun refresh(active: List<StatusBarNotification>?) {
         CallWatch.refresh(active.orEmpty(), this)
-        val wasGuiding = NavWatch.nav.value != null
         NavWatch.refresh(active.orEmpty(), this)
         bubble.render(NavWatch.nav.value, NavWatch.source)
-        if (!returnAfterPick() && !wasGuiding && NavWatch.nav.value != null) returnHome()
+        returnAfterPick()
     }
 
     /**
@@ -119,27 +117,6 @@ class MediaAccessService : NotificationListenerService() {
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
-    /**
-     * With « Appli Maps » chosen for the home page, a few seconds after Google Maps starts guiding the home screen
-     * comes back by itself, as if the driver pressed Home: Maps then shrinks into its small window (when its
-     * picture-in-picture permission is on), which lands in the frame kept for it. Android lets an app holding the
-     * « display over other apps » permission bring its own screen forward; without it nothing happens. Waze has no
-     * small window, so it is left in front.
-     */
-    private fun returnHome() {
-        val prefs = getSharedPreferences(NavBubble.PREFS, MODE_PRIVATE)
-        if (!prefs.getBoolean("map_on_home", true) || prefs.getString("map_source", null) != "maps_app") return
-        handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({
-            val maps = NavWatch.source != "com.waze"
-            if (NavWatch.nav.value != null && maps && !HomeVisibility.shown && android.provider.Settings.canDrawOverlays(this)) {
-                runCatching {
-                    startActivity(android.content.Intent(this, HomeActivity::class.java)
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-            }
-        }, 5_000)
-    }
 }
 
 internal enum class CallButton { ANSWER, DECLINE, OTHER }
@@ -278,6 +255,23 @@ internal data class NavInfo(
     /** True when that arrow leans off at an angle (keep, fork, exit) rather than turning square. */
     val slight: Boolean = false,
 )
+
+private fun bare(value: String) = value.filterNot { it.isWhitespace() }.lowercase()
+
+/** The next turn on one line; Maps often repeats the distance in the instruction, which is then said once. */
+internal fun NavInfo.turnLine(): String? {
+    val turn = step?.takeIf { it.isNotBlank() }
+    val words = instruction?.takeIf { it.isNotBlank() }
+    return when {
+        turn == null -> words?.take(36)
+        words == null -> turn
+        bare(words).contains(bare(turn)) -> words.take(36)
+        else -> "$turn · ${words.take(28)}"
+    }
+}
+
+/** The time and distance left, as far as the navigation app gives them. */
+internal fun NavInfo.summary(): String = listOfNotNull(remaining, distance).joinToString(" · ").ifEmpty { "Guidage en cours" }
 
 /** The guidance notification of the navigation app, read like the call notification. */
 internal object NavWatch {

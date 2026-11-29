@@ -68,7 +68,7 @@ internal class Profiles(private val prefs: SharedPreferences) {
         const val DATA = "profile_data_"
         /** What belongs to a driver; the rest (phone numbers, widgets, the city, updates) is the car's. */
         val KEYS = setOf(HomeActivity.SPEED_STYLE, HomeActivity.CAR_COLOR, HomeActivity.ACCENT, HomeActivity.APPEARANCE,
-            "place_home", "place_work", HomeActivity.MY_PLACES, HomeActivity.MAP_SOURCE, HomeActivity.MAP_ON_HOME,
+            "place_home", "place_work", HomeActivity.MY_PLACES, HomeActivity.MAP_ON_HOME,
             HomeActivity.DOCK_APPS, HomeActivity.FAVORITES, HomeActivity.SPEED_LIMIT,
             HomeActivity.CLICKS, OwnMap.HEADING_UP, Navigation.KEY, MediaResume.LAST, MediaResume.ENABLED)
     }

@@ -1,10 +1,8 @@
 package com.incardrive.home
 
 import android.content.Context
-import android.content.Intent
 import android.media.AudioAttributes
 import android.media.SoundPool
-import android.media.audiofx.AudioEffect
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -77,14 +75,5 @@ internal class ClickSound(private val context: Context) {
         pool?.release()
         pool = null
         ready = false
-    }
-
-    companion object {
-        /** The head unit's own sound effects panel (equaliser, Dolby…), when one is installed. */
-        fun equalizerIntent(context: Context): Intent? =
-            Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL)
-                .putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
-                .putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
-                .takeIf { it.resolveActivity(context.packageManager) != null }
     }
 }
