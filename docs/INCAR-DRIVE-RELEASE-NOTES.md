@@ -1,8 +1,17 @@
-Incar Drive 1.0.34 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.35 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
-**Mettre à jour** : Réglages › Mises à jour, ou la proposition automatique.
+**Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
 **Changements**
+- Cabine : quand la radio joue, la carte média reprend le lecteur radio du style Classique (grand logo, nom de la station, LIVE et vu-mètre, émission en cours, touches rondes plus grandes avec un petit retour sous le doigt) et ajoute les 6 dernières radios en logos : un appui relance cette station, celle en cours est entourée. « Toutes › » ouvre toutes les stations.
+- Cabine : nouvel onglet « Radio » : Favoris, Nationales, SNRT, Régions, Musique et Coran, avec les logos 3 par 3 ; un appui lance la station sans ouvrir l’appli radio. La tuile « Radio & Coran » ouvre cet onglet.
+- Récents : un appui sur une pochette lance bien cette station-là, même quand la radio était arrêtée.
+- Vue conduite assistée (Cabine) : un virage à droite ou à gauche ouvre une vraie route sur le côté, à sa distance, et le tapis bleu tourne dedans ; un rond-point est dessiné en perspective avec son îlot, ses sorties et le numéro de la sortie, et le tapis fait le tour jusqu’à la bonne sortie. Le tout se rapproche de la voiture à mesure qu’on avance.
+- Trafic TomTom de retour (Réglages › Navigation › Trafic TomTom) : avec ta propre clé gratuite, les bouchons en couleurs sur la carte et sur la route de la vue conduite.
+- Maison et Travail : Maps s’ouvre juste le temps de calculer l’itinéraire, puis l’accueil revient dès que le guidage démarre. Il faut l’autorisation « superposition » (Réglages › Navigation › Bulle de guidage).
+- Retiré : la bulle « Allumer le point d’accès » au démarrage et son réglage. La tuile « Partage » des réglages rapides reste.
+
+Comprend aussi la 1.0.34 :
 - Réglages rangés en cinq onglets : Écran, Navigation, Média et son, Conducteur, Système. Après un choix (thème, style, carte…), les réglages restent ouverts sur le même onglet.
 - Cabine et Studio : pendant un guidage, un bandeau sur la carte donne le temps et la distance restants (à la couleur du trafic de Maps) et l’heure d’arrivée ; un appui revient au guidage.
 - Cabine : les boutons « Maison » et « Travail » utilisent l’adresse saisie dans Réglages › Navigation quand il y en a une, sinon le lieu enregistré dans Google Maps.

@@ -7,11 +7,11 @@ class RecentMediaTest {
     private fun item(n: Int, source: String = "app") = RecentMedia.Item(source, "Titre $n", "cover_$n.png")
 
     @Test
-    fun theNewestComesFirstAndOnlySixAreKept() {
+    fun theNewestComesFirstAndOnlyTwelveAreKept() {
         var list = emptyList<RecentMedia.Item>()
         val dropped = ArrayList<RecentMedia.Item>()
-        for (n in 1..8) RecentMedia.merge(list, item(n)).let { list = it.first; dropped += it.second }
-        assertEquals((8 downTo 3).map { "Titre $it" }, list.map { it.title })
+        for (n in 1..14) RecentMedia.merge(list, item(n)).let { list = it.first; dropped += it.second }
+        assertEquals((14 downTo 3).map { "Titre $it" }, list.map { it.title })
         assertEquals(listOf("Titre 1", "Titre 2"), dropped.map { it.title })
     }
 

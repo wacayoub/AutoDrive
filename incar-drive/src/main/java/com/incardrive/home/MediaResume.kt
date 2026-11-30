@@ -80,12 +80,18 @@ internal class MediaResume private constructor(private val context: Context) {
             .getActiveSessions(ComponentName(context, MediaAccessService::class.java))
     }.getOrDefault(emptyList())
 
-    fun play(packageName: String, live: List<MediaController>): Boolean {
+    /**
+     * Plays [packageName] again; with [mediaId] (a radio's station) that very item, also when the app is not running,
+     * through its documented media browser service.
+     */
+    fun play(packageName: String, live: List<MediaController>, mediaId: String? = null): Boolean {
+        val id = mediaId?.takeIf { it.isNotBlank() }
         live.firstOrNull { it.packageName == packageName }?.let { controller ->
+            if (id != null) return runCatching { controller.transportControls.playFromMediaId(id, null) }.isSuccess
             if (controller.playbackState?.state == PlaybackState.STATE_PLAYING) return true
             return runCatching { controller.transportControls.play() }.isSuccess
         }
-        browserService(packageName)?.let { service -> return connectAndPlay(service) }
+        browserService(packageName)?.let { service -> return connectAndPlay(service, id) }
         return mediaButton(packageName)
     }
 
@@ -94,12 +100,15 @@ internal class MediaResume private constructor(private val context: Context) {
             .firstOrNull()?.serviceInfo?.let { ComponentName(it.packageName, it.name) }
     }.getOrNull()
 
-    private fun connectAndPlay(service: ComponentName): Boolean {
+    private fun connectAndPlay(service: ComponentName, mediaId: String? = null): Boolean {
         browser?.disconnect()
         lateinit var created: MediaBrowser
         created = MediaBrowser(context, service, object : MediaBrowser.ConnectionCallback() {
             override fun onConnected() {
-                runCatching { MediaController(context, created.sessionToken).transportControls.play() }
+                runCatching {
+                    val controls = MediaController(context, created.sessionToken).transportControls
+                    if (mediaId != null) controls.playFromMediaId(mediaId, null) else controls.play()
+                }
                 // Keep the link a little while the app starts playing, then let go.
                 handler.postDelayed({ if (browser === created) { created.disconnect(); browser = null } }, 15_000)
             }

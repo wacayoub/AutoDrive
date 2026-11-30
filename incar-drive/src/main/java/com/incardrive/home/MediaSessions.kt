@@ -169,13 +169,6 @@ internal class MediaSessions(context: Context, private val changed: () -> Unit) 
         }.isSuccess
     }
 
-    /** Asks [source]'s running session to play [mediaId] (a radio station); false when it is not running. */
-    fun playId(source: String, mediaId: String): Boolean {
-        if (!hasAccess()) return false
-        val session = available.firstOrNull { it.packageName == source } ?: return false
-        return runCatching { session.transportControls.playFromMediaId(mediaId, null) }.isSuccess
-    }
-
     fun favorite(action: String): Boolean {
         val session = controller ?: return false
         val item = session.playbackState?.customActions?.firstOrNull { it.action == action } ?: return false

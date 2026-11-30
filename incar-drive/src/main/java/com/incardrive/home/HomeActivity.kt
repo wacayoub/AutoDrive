@@ -47,6 +47,7 @@ import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridView
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -336,10 +337,9 @@ class HomeActivity : Activity() {
 
     override fun onDestroy() {
         reopenSettings = isChangingConfigurations && shownPage == Page.SETTINGS
-        HotspotReminder.changed = null
         TrafficAhead.changed = null
-        HotspotReminder.detach()
         if (::clicks.isInitialized) clicks.release()
+        radioBrowser.release()
         super.onDestroy()
     }
 
@@ -436,10 +436,7 @@ class HomeActivity : Activity() {
         media.start()
         // When the car (and the head unit) starts: play the last app again, without a tap.
         mediaResume.onDriveStart()
-        // The hotspot only the head unit itself may switch on: a bubble opens its screen, once per start.
-        HotspotReminder.changed = { runOnUiThread { showHotspotReminder() } }
         TrafficAhead.changed = { renderFlow() }
-        HotspotReminder.driveStarted(this, mediaResume.bootKey())
         if (gps.permitted()) gps.start()
         // Cameras and limits go on while Maps or another app is in front.
         RoadWatch.limitSetting = alertSetting()
@@ -493,7 +490,6 @@ class HomeActivity : Activity() {
     // Radio Maroc & Coran hides its floating bubble while this home screen, which already shows the radio, is in front.
     override fun onResume() {
         super.onResume()
-        showHotspotReminder()
         homeInFront = true
         tellRadio(visible = true)
         renderHomeBadge()
@@ -994,7 +990,13 @@ class HomeActivity : Activity() {
         radioCard = RadioCard(this) { action ->
             media.command(action) || (action == PlaybackState.ACTION_PLAY_PAUSE && media.command(PlaybackState.ACTION_PLAY))
         }
-        radioBody = radioCard.view().apply { visibility = View.GONE }
+        if (cabin) radioCard.apply {
+            recents = { recent.items.filter { it.source == RADIO_PACKAGE } }
+            cover = { recent.cover(it) }
+            playRecent = { item -> mediaResume.play(item.source, media.live(), item.mediaId) }
+            browse = { pickingStation = true; renderMedia(); showCabinPage(CABIN_RADIO) }
+        }
+        radioBody = (if (cabin) radioCard.cabinView() else radioCard.view()).apply { visibility = View.GONE }
         mediaBody = column()
         return FrameLayout(this).apply {
             background = pressable(LayerDrawable(arrayOf(glass(), mediaWash)))
@@ -1006,6 +1008,13 @@ class HomeActivity : Activity() {
     }
 
     private lateinit var radioCard: RadioCard
+    /** Cabine: « Toutes » on the radio player shows the stations until one is picked or another tab chosen. */
+    private var pickingStation = false
+
+    /** The radio app itself. */
+    internal fun openRadio() {
+        packageManager.getLaunchIntentForPackage(RADIO_PACKAGE)?.let(::startSafely)
+    }
     private lateinit var radioBody: View
     private lateinit var mediaBody: LinearLayout
 
@@ -1205,8 +1214,7 @@ class HomeActivity : Activity() {
                     if (item != null) cell.apply {
                         contentDescription = "${item.title}, ${appLabel(item.source)}"
                         setOnClickListener {
-                            val played = item.mediaId.isNotEmpty() && media.playId(item.source, item.mediaId)
-                            if (!played && !mediaResume.play(item.source, media.live()))
+                            if (!mediaResume.play(item.source, media.live(), item.mediaId))
                                 packageManager.getLaunchIntentForPackage(item.source)?.let(::startSafely)
                         }
                         RadioMotion.pressScale(this, .94f)
@@ -1693,7 +1701,7 @@ class HomeActivity : Activity() {
         val opened = if (own != null) navigation.goTo(own) else navigation.goToSaved(work = place == Place.WORK)
         if (!opened) navMissing()
         // The navigation app opens for a moment to start guiding; the home screen then comes back by itself.
-        else if (Settings.canDrawOverlays(this)) Toast.makeText(this, "Guidage vers ${place.label}… l’accueil revient tout seul.", Toast.LENGTH_SHORT).show()
+        else if (Settings.canDrawOverlays(this)) Toast.makeText(this, "Calcul de l’itinéraire vers ${place.label}…", Toast.LENGTH_SHORT).show()
         else Toast.makeText(this, "Pour revenir seul à l’accueil : autorise la superposition (Réglages › Navigation › Bulle de guidage).",
             Toast.LENGTH_LONG).show()
     }
@@ -2030,28 +2038,17 @@ class HomeActivity : Activity() {
             addView(row().apply {
                 // Tabs, like the reference cabin's music: its home, the large player, and the media apps.
                 mediaApp = caps("Média", muted)
-                cabinTabs = listOf("Accueil", "Lecteur", "Applis").mapIndexed { page, name ->
-                    label(name, 12, muted, 700).apply {
-                        setPadding(dp(2), dp(3), dp(8), dp(3))
-                        setOnClickListener { showCabinPage(page) }
-                    }.also { addView(it, wrap()) }
-                }
+                cabinTabs = listOf(CABIN_HOME to "Accueil", CABIN_RADIO to "Radio", CABIN_PLAYER to "Lecteur", CABIN_APPS to "Applis")
+                    .map { (page, name) ->
+                        label(name, 12, muted, 700).apply {
+                            tag = page
+                            setPadding(dp(2), dp(3), dp(8), dp(3))
+                            setOnClickListener { showCabinPage(page) }
+                        }.also { addView(it, wrap()) }
+                    }
                 addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
                 mediaBars = EqualizerBars(context, studioBlue)
-                addView(mediaBars, LinearLayout.LayoutParams(dp(14), dp(10)).apply { marginEnd = dp(8) })
-                addView(label("Radio", 11, studioBlue, 700).apply {
-                    gravity = Gravity.CENTER
-                    setPadding(dp(9), 0, dp(9), 0)
-                    background = pressable(GradientDrawable().apply {
-                        cornerRadius = dp(13).toFloat(); setColor(tint(studioBlue, if (night) 0x33 else 0x1F))
-                    }, 13)
-                    contentDescription = "Écouter Radio Maroc & Coran"
-                    setOnClickListener {
-                        if (!mediaResume.play(RADIO_PACKAGE, media.live()))
-                            packageManager.getLaunchIntentForPackage(RADIO_PACKAGE)?.let(::startSafely) ?: showApps(editing = false)
-                    }
-                    RadioMotion.pressScale(this, .94f)
-                }, LinearLayout.LayoutParams(-2, dp(24)))
+                addView(mediaBars, LinearLayout.LayoutParams(dp(14), dp(10)).apply { marginEnd = dp(4) })
             })
             // Two pages in the card, like the reference cabin's music: its home (tiles, the last radios, a small
             // player at the foot) and, from a tap on what plays, the large player.
@@ -2143,10 +2140,12 @@ class HomeActivity : Activity() {
                 addView(cabinPlayer, FrameLayout.LayoutParams(-1, -1))
                 cabinApps = column().apply { visibility = View.GONE }
                 addView(cabinApps, FrameLayout.LayoutParams(-1, -1))
+                cabinRadio = cabinRadioPage().apply { visibility = View.GONE }
+                addView(cabinRadio, FrameLayout.LayoutParams(-1, -1))
             }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
         }
         renderRecent()
-        showCabinPage(0)
+        showCabinPage(CABIN_HOME)
     }
 
     private lateinit var cabinHome: View
@@ -2168,16 +2167,163 @@ class HomeActivity : Activity() {
     private fun recentName(state: MediaState, title: String): String =
         state.subtitle?.trim()?.takeIf { state.source == RADIO_PACKAGE && state.programme != null && it.isNotEmpty() } ?: title
 
-    private fun showCabinPlayer(shown: Boolean) = showCabinPage(if (shown) 1 else 0)
+    private fun showCabinPlayer(shown: Boolean) = showCabinPage(if (shown) CABIN_PLAYER else CABIN_HOME)
 
-    /** Shows one page of the Cabine's music: 0 its home, 1 the large player, 2 the media apps. */
+    /** Shows one page of the Cabine's music: its home, the large player, the media apps or the radio's stations. */
     private fun showCabinPage(page: Int) {
-        if (!::cabinPlayer.isInitialized || !::cabinApps.isInitialized) return
-        cabinHome.visibility = if (page == 0) View.VISIBLE else View.GONE
-        cabinPlayer.visibility = if (page == 1) View.VISIBLE else View.GONE
-        cabinApps.visibility = if (page == 2) View.VISIBLE else View.GONE
-        if (page == 2) renderCabinApps()
-        cabinTabs.forEachIndexed { index, tab -> tab.setTextColor(if (index == page) text else muted); tab.textSize = if (index == page) 13f else 12f }
+        if (!::cabinPlayer.isInitialized || !::cabinApps.isInitialized || !::cabinRadio.isInitialized) return
+        cabinHome.visibility = if (page == CABIN_HOME) View.VISIBLE else View.GONE
+        cabinPlayer.visibility = if (page == CABIN_PLAYER) View.VISIBLE else View.GONE
+        cabinApps.visibility = if (page == CABIN_APPS) View.VISIBLE else View.GONE
+        cabinRadio.visibility = if (page == CABIN_RADIO) View.VISIBLE else View.GONE
+        if (page == CABIN_APPS) renderCabinApps()
+        if (page == CABIN_RADIO) showRadioShelf(radioShelf())
+        else if (pickingStation) { pickingStation = false; renderMedia() }
+        cabinTabs.forEach { tab ->
+            val on = tab.tag == page
+            tab.setTextColor(if (on) text else muted)
+            tab.textSize = if (on) 13f else 12f
+        }
+    }
+
+    // ——— The Cabine's radio page ———
+
+    private val radioBrowser by lazy { RadioBrowser(this) }
+    private lateinit var cabinRadio: View
+    private lateinit var radioChips: LinearLayout
+    private lateinit var radioGrid: LinearLayout
+    private lateinit var radioScroll: ScrollView
+    private var radioStations: List<RadioBrowser.Station> = emptyList()
+    private var radioShown: String? = null
+    private var radioOnAir: String? = null
+
+    /** The ring follows the station on air. */
+    private fun markRadioOnAir(state: MediaState) {
+        val onAir = RadioBrowser.key(state.mediaId).takeIf { state.source == RADIO_PACKAGE && state.playing }
+        if (onAir == radioOnAir) return
+        radioOnAir = onAir
+        if (::cabinRadio.isInitialized && radioStations.isNotEmpty() && radioShown == prefs.getString(RADIO_SHELF, null)) renderRadioGrid()
+    }
+
+    /** The shelf last opened: the favourites when the listener keeps some, else the national stations. */
+    private fun radioShelf(): RadioBrowser.Shelf =
+        RadioBrowser.SHELVES.firstOrNull { it.folder == prefs.getString(RADIO_SHELF, null) } ?: RadioBrowser.SHELVES.first()
+
+    /**
+     * Radio Maroc & Coran's stations inside the card, like a car's own radio: its shelves on one line (favourites,
+     * national, SNRT, regions, music, Quran) and the logos three by three with their names; a tap plays the station
+     * at once without opening the radio, the one on air is ringed.
+     */
+    private fun cabinRadioPage() = column().apply {
+        radioChips = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        addView(HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(radioChips)
+        }, LinearLayout.LayoutParams(-1, dp(28)))
+        radioGrid = column()
+        radioScroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(radioGrid, FrameLayout.LayoutParams(-1, -2))
+        }
+        addView(radioScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(6) })
+        RadioBrowser.SHELVES.forEach { shelf ->
+            radioChips.addView(label(shelf.label, 11, text, 700).apply {
+                tag = shelf.folder
+                gravity = Gravity.CENTER
+                setPadding(dp(10), 0, dp(10), 0)
+                contentDescription = "Stations : ${shelf.label}"
+                setOnClickListener { showRadioShelf(shelf) }
+            }, LinearLayout.LayoutParams(-2, dp(26)).apply { marginEnd = dp(5) })
+        }
+    }
+
+    private fun showRadioShelf(shelf: RadioBrowser.Shelf) {
+        prefs.edit().putString(RADIO_SHELF, shelf.folder).apply()
+        for (index in 0 until radioChips.childCount) {
+            val chip = radioChips.getChildAt(index) as TextView
+            val on = chip.tag == shelf.folder
+            chip.setTextColor(if (on) Color.WHITE else text)
+            chip.background = pressable(GradientDrawable().apply {
+                cornerRadius = dp(13).toFloat()
+                setColor(if (on) studioBlue else tint(text, if (night) 0x1A else 0x0F))
+            }, 13)
+        }
+        if (!radioBrowser.installed()) return radioMessage("Radio Maroc & Coran n’est pas installée")
+        if (radioShown != shelf.folder || radioStations.isEmpty()) radioMessage("Chargement…")
+        radioBrowser.load(shelf) { stations ->
+            if (isDestroyed || prefs.getString(RADIO_SHELF, null) != shelf.folder) return@load
+            val fresh = radioShown != shelf.folder
+            radioShown = shelf.folder
+            radioStations = stations
+            if (stations.isEmpty()) radioMessage(if (shelf.folder == RadioBrowser.FAVORITES)
+                "Aucune favorite : touche ♥ dans la radio pour en ajouter" else "La radio ne répond pas, réessaie")
+            else renderRadioGrid()
+            if (fresh) radioScroll.scrollTo(0, 0)
+        }
+    }
+
+    private fun radioMessage(message: String) {
+        radioGrid.removeAllViews()
+        radioGrid.addView(label(message, 12, muted, 600).apply { gravity = Gravity.CENTER; maxLines = 3; setPadding(dp(8), 0, dp(8), 0) }, LinearLayout.LayoutParams(-1, dp(80)))
+    }
+
+    /** The logos, three by three; the station on air ringed in blue. */
+    private fun renderRadioGrid() {
+        radioGrid.removeAllViews()
+        val state = media.snapshot()
+        val onAir = RadioBrowser.key(state.mediaId).takeIf { state.source == RADIO_PACKAGE && state.playing }
+        radioStations.chunked(3).forEach { line ->
+            radioGrid.addView(row().apply {
+                line.forEachIndexed { column, station ->
+                    val playing = station.key == onAir
+                    addView(column().apply {
+                        gravity = Gravity.CENTER_HORIZONTAL
+                        val logo = ImageView(context).apply {
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            setPadding(dp(5), dp(5), dp(5), dp(5))
+                            background = GradientDrawable().apply {
+                                cornerRadius = dp(10).toFloat()
+                                setColor(if (night) 0xFF23262C.toInt() else Color.WHITE)
+                                setStroke(dp(if (playing) 2 else 1), if (playing) studioBlue else tint(text, 0x1F))
+                            }
+                        }
+                        val initials = label(station.name.split(' ', '·').filter { it.isNotBlank() }.take(2)
+                            .joinToString("") { it.take(1).uppercase() }, 15, muted, 700).apply { gravity = Gravity.CENTER }
+                        addView(FrameLayout(context).apply {
+                            addView(logo, FrameLayout.LayoutParams(-1, -1))
+                            addView(initials, FrameLayout.LayoutParams(-1, -1))
+                        }, LinearLayout.LayoutParams(dp(54), dp(54)))
+                        fun show(bitmap: android.graphics.Bitmap?) {
+                            if (bitmap == null) return
+                            logo.setImageBitmap(bitmap)
+                            initials.visibility = View.GONE
+                        }
+                        show(radioBrowser.logo(station) { if (logo.isAttachedToWindow) show(it) })
+                        addView(label(station.name, 9, if (playing) studioBlue else text, if (playing) 700 else 600).apply {
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            gravity = Gravity.CENTER_HORIZONTAL
+                        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
+                        contentDescription = if (playing) "${station.name}, en lecture" else "Écouter ${station.name}"
+                        background = pressable(null, 10)
+                        setOnClickListener { playStation(station) }
+                        RadioMotion.pressScale(this, .94f)
+                    }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (column < 2) marginEnd = dp(4) })
+                }
+                repeat(3 - line.size) { addView(View(context), LinearLayout.LayoutParams(0, 1, 1f)) }
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+    }
+
+    private fun playStation(station: RadioBrowser.Station) {
+        if (!mediaResume.play(RADIO_PACKAGE, media.live(), station.id)) {
+            Toast.makeText(this, "La radio ne répond pas", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // Back to the radio's player, like the Classique's, with the station picked.
+        if (pickingStation) { pickingStation = false; showCabinPage(CABIN_HOME); renderMedia() }
     }
 
     /**
@@ -2246,11 +2392,8 @@ class HomeActivity : Activity() {
                     maxLines = 2
                     setPadding(dp(9), 0, dp(6), dp(6))
                     background = tile(intArrayOf(0xFFFF4F5E.toInt(), 0xFFFF7B5C.toInt()))
-                    contentDescription = "Écouter Radio Maroc & Coran"
-                    setOnClickListener {
-                        if (!mediaResume.play(RADIO_PACKAGE, media.live()))
-                            packageManager.getLaunchIntentForPackage(RADIO_PACKAGE)?.let(::startSafely) ?: showApps(editing = false)
-                    }
+                    contentDescription = "Choisir une station"
+                    setOnClickListener { showCabinPage(CABIN_RADIO) }
                     RadioMotion.pressScale(this, .96f)
                 }, LinearLayout.LayoutParams(-1, 0, 1f))
                 cabinResume = label("Reprendre", 11, Color.WHITE, 700).apply {
@@ -2339,6 +2482,7 @@ class HomeActivity : Activity() {
 
     private fun renderCabinProgress(state: MediaState) {
         if (!cabin || !::cabinTrack.isInitialized) return
+        markRadioOnAir(state)
         handler.removeCallbacks(cabinTick)
         val hasMedia = state.source != null && (state.title != null || state.playing)
         // The music home: the violet tile and the small player say what plays; the warm tile names the last app.
@@ -2895,6 +3039,8 @@ class HomeActivity : Activity() {
     private fun activeLimit(): Int? = if (roadMode()) roadLimit else alertSetting().takeIf { it > 0 }
 
     // The last heading while moving, for the traffic ahead once stopped.
+    private var heldBearing: Int? = null
+    private var heldBearingAt = 0L
 
     /** Matches each GPS fix to the road under the car; reads or fetches the map squares around it as it goes. */
     private fun followRoad(fix: android.location.Location, kmh: Int?) {
@@ -2903,6 +3049,7 @@ class HomeActivity : Activity() {
             if (!isDestroyed) ownMap.cameras(roadLimits.cameraList(), roadLimits.cameraZones())
         }
         val bearing = RoadWatch.bearing(fix, kmh)
+        if (bearing != null) { heldBearing = bearing; heldBearingAt = now }
         val road = roadLimits.limitAt(fix.latitude, fix.longitude, bearing)
         // The street under the car, shown on the navigation card when not guiding.
         if (road?.name != currentStreet) {
@@ -2911,7 +3058,18 @@ class HomeActivity : Activity() {
             if (NavWatch.nav.value == null) renderNav(null)
         }
         renderCamera(roadLimits.cameraAhead(fix.latitude, fix.longitude, bearing), kmh)
-        if (roadGauge != null) TrafficAhead.drive(kmh, road?.limit)
+        if (roadGauge != null) {
+            // Stopped in a jam the GPS gives no heading: the last one while moving still says which way is ahead.
+            val heading = bearing ?: heldBearing.takeIf { now - heldBearingAt < 10 * 60_000L }
+            // While Maps guides, only as far as its next turn: past it the road followed is not the route any more.
+            val turnAt = NavWatch.nav.value?.let { nav -> Maneuver.meters(nav.step) }
+            val ahead = TrafficAhead.AHEAD_METERS.filter { turnAt == null || it <= turnAt }.mapNotNull { meters ->
+                roadLimits.pointAhead(fix.latitude, fix.longitude, heading, meters.toDouble())?.let { it to meters }
+            }
+            // TomTom's traffic with the driver's own free key (Réglages › Navigation › Trafic TomTom); nothing without.
+            TrafficAhead.follow(prefs.getString(OwnMap.TRAFFIC_KEY, null), fix.latitude to fix.longitude, ahead)
+            TrafficAhead.drive(kmh, road?.limit)
+        }
         val limit = road?.limit.takeIf { roadMode() }
         if (limit != roadLimit) {
             roadLimit = limit
@@ -2921,16 +3079,44 @@ class HomeActivity : Activity() {
     }
 
     /**
-     * The road's colour, the worse of what the car's own speed says (Google Maps keeps the red of its route line to
-     * itself) and the colour Google Maps gives its time left: red when Maps says the trip is slowed, even where the
-     * road under the car is clear.
+     * The road's colour, the worse of TomTom's traffic on the road ahead (with the driver's key), what the car's own
+     * speed says, and the colour Google Maps gives its time left: red when Maps says the trip is slowed, even where
+     * the road under the car is clear. Google Maps keeps the red of its route line to itself.
      */
     private fun renderFlow() {
         val maps = lastNav?.flow
-        val own = TrafficAhead.ownReading
-        roadGauge?.flow = TrafficAhead.worst(listOf(own?.flow, maps))
+        val shown = TrafficAhead.shown
+        roadGauge?.flow = TrafficAhead.worst(listOf(shown?.flow, maps))
         roadGauge?.aheadFlow = TrafficAhead.flowStretches
-        roadGauge?.traffic = TrafficAhead.label(own) ?: "Trafic dense sur le trajet".takeIf { maps == Flow.JAM }
+        roadGauge?.traffic = TrafficAhead.label(shown, TrafficAhead.refused)
+            ?: "Trafic dense sur le trajet".takeIf { maps == Flow.JAM }
+    }
+
+    /** The traffic layer needs the driver's own free TomTom key: explained and typed by the driver, kept on the head unit. */
+    private fun askTrafficKey() {
+        val field = EditText(this).apply {
+            setText(prefs.getString(OwnMap.TRAFFIC_KEY, null).orEmpty())
+            hint = "Clé TomTom"
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Trafic TomTom")
+            .setMessage("Les bouchons en couleurs sur la carte et sur la route de la vue conduite viennent de TomTom, gratuit " +
+                "jusqu’à 2 500 demandes par jour, sans carte bancaire.\n\n1. Sur un téléphone ou un PC : developer.tomtom.com, " +
+                "crée un compte gratuit.\n2. Copie ta clé (« API key »).\n3. Tape-la ici.\n\nLaisse vide pour retirer le trafic.")
+            .setView(FrameLayout(this).apply {
+                setPadding(dp(20), dp(4), dp(20), 0)
+                addView(field, FrameLayout.LayoutParams(-1, -2))
+            })
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val key = field.text.toString().trim()
+                prefs.edit().apply { if (key.isEmpty()) remove(OwnMap.TRAFFIC_KEY) else putString(OwnMap.TRAFFIC_KEY, key) }.apply()
+                TrafficAhead.reset()
+                recreate()
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
     }
 
     private var currentStreet: String? = null
@@ -3200,7 +3386,8 @@ class HomeActivity : Activity() {
         mediaSource = state.source
         val hasMedia = state.source != null && (state.title != null || state.playing)
         // Radio Maroc & Coran gets its own player look; every other app the common card.
-        val radio = hasMedia && state.source == RADIO_PACKAGE && !studio
+        // Classique and Cabine (in its own narrower layout); the Cabine shows its tabs while a station is picked.
+        val radio = hasMedia && state.source == RADIO_PACKAGE && (!studio || cabin) && !pickingStation
         radioBody.visibility = if (radio) View.VISIBLE else View.GONE
         mediaBody.visibility = if (radio) View.GONE else View.VISIBLE
         if (radio) radioCard.bind(state)
@@ -3245,7 +3432,7 @@ class HomeActivity : Activity() {
             val source = state.source
             val title = state.title
             val artwork = state.artwork
-            if (hasMedia && source != null && title != null && artwork != null && recent.add(source, recentName(state, title), artwork, state.mediaId)) renderRecent()
+            if (hasMedia && source != null && title != null && artwork != null && recent.add(source, recentName(state, title), artwork, state.mediaId)) { renderRecent(); if (cabin) radioCard.renderRecents() }
             // Cabine: while something plays, the list key opens its app; the line under the title stays for the radio's
             // programme or nothing.
             if (cabin && hasMedia) {
@@ -3307,14 +3494,6 @@ class HomeActivity : Activity() {
         startSafely(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
             .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
                 ComponentName(this, MediaAccessService::class.java).flattenToString()))
-    }
-
-    /** The « Point d'accès » bubble, a few seconds after the home screen comes up, unless the hotspot is already on. */
-    private fun showHotspotReminder() {
-        handler.postDelayed({
-            if (isDestroyed || !homeInFront || !::screenRoot.isInitialized) return@postDelayed
-            if (sharingConnection) HotspotReminder.skip(this) else HotspotReminder.show(this, screenRoot)
-        }, 3_000)
     }
 
     internal fun startSafely(intent: Intent) {
@@ -3702,6 +3881,11 @@ class HomeActivity : Activity() {
                 showSettings()
             }
         }
+        section("Trafic")
+        val hasTraffic = !prefs.getString(OwnMap.TRAFFIC_KEY, null).isNullOrBlank()
+        setting("Trafic TomTom", if (TrafficAhead.refused) "Clé refusée par TomTom : vérifie-la"
+            else "Bouchons en couleurs sur la carte et sur la route de la vue conduite (clé gratuite)",
+            if (hasTraffic) "ON" else "›") { askTrafficKey() }
         section("Destinations")
         Place.entries.forEach { place ->
             addView(settingCard().apply {
@@ -3831,13 +4015,6 @@ class HomeActivity : Activity() {
         section("Démarrage")
         setting(if (isDefaultHome()) "Écran d’accueil par défaut" else "Définir Incar Drive par défaut",
             "Ce que le bouton Accueil ouvre", if (isDefaultHome()) "ON" else "›") { if (!isDefaultHome()) askDefaultHome() }
-        // POINT D'ACCÈS: Android lets only the head unit's own apps switch it on; Incar Drive offers its screen.
-        setting("Rappel du point d’accès", "Une bulle ouvre l’écran du point d’accès quand la voiture démarre",
-            if (HotspotReminder.enabled(this@HomeActivity)) "ON" else "OFF") { state ->
-            val enabled = !HotspotReminder.enabled(this@HomeActivity)
-            HotspotReminder.setEnabled(this@HomeActivity, enabled)
-            state.text = if (enabled) "ON" else "OFF"
-        }
         section("Boîtier")
         setting("Réglages Android", "Wi-Fi, Bluetooth, applications, autorisations", "›") {
             startSafely(Intent(Settings.ACTION_SETTINGS))
@@ -3965,6 +4142,12 @@ class HomeActivity : Activity() {
         const val INVERT_TURNS = "invert_turns"
         const val CABIN_DARK = "cabin_dark"
         const val RECENT_DESTINATIONS = "recent_destinations"
+        const val RADIO_SHELF = "radio_shelf"
+        // The Cabine music card's pages.
+        const val CABIN_HOME = 0
+        const val CABIN_PLAYER = 1
+        const val CABIN_APPS = 2
+        const val CABIN_RADIO = 3
         const val REQUEST_VOICE = 4711
         const val SOFT = "soft"
         const val WALLPAPER = "wallpaper"

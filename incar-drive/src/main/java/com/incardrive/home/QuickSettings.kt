@@ -48,7 +48,8 @@ internal class QuickSettings(private val home: HomeActivity) {
                 tile(R.drawable.ic_home_wifi, "Wi-Fi", wifi()) { startSafely(Intent(Settings.Panel.ACTION_WIFI)) }
                 tile(R.drawable.ic_home_bluetooth, "Bluetooth", bluetooth()) { startSafely(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                 tile(R.drawable.ic_home_hotspot, "Partage", if (sharingConnection) "Activé" else "Désactivé") {
-                    startSafely(HotspotReminder.settingsIntent(home))
+                    startSafely(Intent("android.settings.TETHER_SETTINGS").takeIf { it.resolveActivity(packageManager) != null }
+                        ?: Intent(Settings.ACTION_WIRELESS_SETTINGS))
                 }
                 tile(R.drawable.ic_home_location, "Position", location()) { startSafely(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
                 tile(R.drawable.ic_home_moon, if (night) "Mode jour" else "Mode nuit", "Thème") { toggleNight() }

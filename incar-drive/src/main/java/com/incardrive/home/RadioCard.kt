@@ -6,6 +6,7 @@ import android.graphics.drawable.GradientDrawable
 import android.media.session.PlaybackState
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -19,6 +20,13 @@ import com.autodrive.radiomaroc.RadioMotion
  * The card glows in the logo's colour (set by the activity).
  */
 internal class RadioCard(private val home: HomeActivity, private val command: (Long) -> Unit) {
+    /** The Cabine's last radios: what to show, and what a tap does. Set by the activity. */
+    var recents: () -> List<RecentMedia.Item> = { emptyList() }
+    var cover: (RecentMedia.Item) -> android.graphics.Bitmap? = { null }
+    var playRecent: (RecentMedia.Item) -> Unit = {}
+    var browse: () -> Unit = {}
+    private var recentGrid: LinearLayout? = null
+    private var onAir: String? = null
     private lateinit var logo: ImageView
     private lateinit var name: TextView
     private lateinit var genre: TextView
@@ -104,8 +112,166 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
         }
     }
 
+    /**
+     * The same player for the Cabine's narrower card: the logo and the station side by side, LIVE with the level
+     * meter, the programme strip, larger round keys, and the last six radios as logos under it (« Toutes » opens the
+     * radio's stations).
+     */
+    fun cabinView(): View = with(home) {
+        column().apply {
+            addView(row().apply {
+                gravity = Gravity.CENTER_VERTICAL
+                logo = ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setOnClickListener { home.openRadio() }
+                    contentDescription = "Ouvrir la radio"
+                }
+                addView(logo, LinearLayout.LayoutParams(dp(78), dp(78)))
+                addView(column().apply {
+                    addView(caps("Radio Maroc", green))
+                    name = label("", 19, text, 700, condensed = true).apply {
+                        maxLines = 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    }
+                    genre = label("", 12, muted, 500).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+                    addView(name, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+                    addView(genre, LinearLayout.LayoutParams(-1, -2))
+                    addView(row().apply {
+                        gravity = Gravity.CENTER_VERTICAL
+                        live = liveBadge()
+                        addView(live, LinearLayout.LayoutParams(-2, dp(20)))
+                        bars = LevelMeter(context, night)
+                        addView(bars, LinearLayout.LayoutParams(dp(56), dp(18)).apply { marginStart = dp(8) })
+                    }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
+            })
+            addView(stripView(), LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(8) })
+            addView(controls(46, 60, 10), LinearLayout.LayoutParams(-1, dp(62)).apply { topMargin = dp(8) })
+            addView(row().apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(caps("Dernières radios", muted), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(label("Toutes  ›", 12, green, 700).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10), 0, dp(4), 0)
+                    background = pressable(null, 12)
+                    contentDescription = "Toutes les stations"
+                    setOnClickListener { touch(this); browse() }
+                }, LinearLayout.LayoutParams(-2, dp(30)))
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+            recentGrid = column()
+            addView(recentGrid, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(2) })
+            renderRecents()
+        }
+    }
+
+    private fun liveBadge(): View = with(home) {
+        row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply { cornerRadius = dp(4).toFloat(); setColor(0xFFC51D32.toInt()) }
+            setPadding(dp(7), 0, dp(8), 0)
+            addView(View(context).apply {
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
+            }, LinearLayout.LayoutParams(dp(5), dp(5)).apply { marginEnd = dp(5) })
+            addView(label("LIVE", 11, Color.WHITE, 700).apply { letterSpacing = .06f })
+            contentDescription = "Radio en direct"
+        }
+    }
+
+    private fun stripView(): View = with(home) {
+        row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(stripColor) }
+            setPadding(dp(6), 0, dp(10), 0)
+            stripLabel = label("RADIO", 10, muted, 700)
+            addView(stripLabel.apply {
+                gravity = Gravity.CENTER
+                letterSpacing = .06f
+                setPadding(dp(7), 0, dp(7), 0)
+                background = GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(home.tint(home.text, 0x14)) }
+            }, LinearLayout.LayoutParams(-2, dp(22)))
+            strip = label("", 12, text, 500).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+            addView(strip, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        }
+    }
+
+    /** Previous, play in a large filled circle, next; each key a little bounce and a tick under the finger. */
+    private fun controls(side: Int, main: Int, gap: Int): View = with(home) {
+        row().apply {
+            gravity = Gravity.CENTER
+            fun button(icon: Int, description: String, primaryKey: Boolean = false, action: () -> Unit) = ImageButton(context).apply {
+                setImageResource(icon)
+                imageTintList = ColorStateList.valueOf(if (primaryKey) onPrimary else text)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                val inset = dp(if (primaryKey) 16 else 12)
+                setPadding(inset, inset, inset, inset)
+                background = pressable(GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (primaryKey) primary else control)
+                    setStroke(dp(1), if (primaryKey) primary else controlBorder)
+                }, 40)
+                elevation = dp(if (primaryKey) 4 else 1).toFloat()
+                contentDescription = description
+                setOnClickListener { touch(this); action() }
+                RadioMotion.pressScale(this, .88f)
+            }
+            addView(button(R.drawable.ic_home_previous, "Station précédente") { command(PlaybackState.ACTION_SKIP_TO_PREVIOUS) },
+                LinearLayout.LayoutParams(dp(side), dp(side)))
+            play = button(R.drawable.ic_home_play, "Écouter", primaryKey = true) { command(PlaybackState.ACTION_PLAY_PAUSE) }
+            addView(play, LinearLayout.LayoutParams(dp(main), dp(main)).apply { marginStart = dp(gap * 2); marginEnd = dp(gap * 2) })
+            addView(button(R.drawable.ic_home_next, "Station suivante") { command(PlaybackState.ACTION_SKIP_TO_NEXT) },
+                LinearLayout.LayoutParams(dp(side), dp(side)))
+        }
+    }
+
+    private fun touch(view: View) = view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+
+    /** The last six radios, three by two; the one on air ringed. Empty places stay soft squares. */
+    fun renderRecents() {
+        val grid = recentGrid ?: return
+        grid.removeAllViews()
+        val items = recents().take(6)
+        (0 until 6).chunked(3).forEachIndexed { line, indexes ->
+            grid.addView(home.row().apply {
+                indexes.forEachIndexed { column, index ->
+                    val item = items.getOrNull(index)
+                    val playing = item != null && RadioBrowser.key(item.mediaId) == onAir && onAir != null
+                    addView(FrameLayout(context).apply {
+                        addView(object : FrameLayout(context) {
+                            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                                val size = minOf(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec))
+                                val exact = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
+                                super.onMeasure(exact, exact)
+                            }
+                        }.apply {
+                            background = GradientDrawable().apply {
+                                cornerRadius = home.dp(10).toFloat()
+                                setColor(if (home.night) 0xFF23262C.toInt() else Color.WHITE)
+                                setStroke(home.dp(if (playing) 2 else 1), if (playing) green else home.tint(home.text, 0x1F))
+                            }
+                            setPadding(home.dp(4), home.dp(4), home.dp(4), home.dp(4))
+                            val bitmap = item?.let(cover)
+                            if (bitmap != null) addView(ImageView(context).apply {
+                                scaleType = ImageView.ScaleType.FIT_CENTER
+                                setImageBitmap(bitmap)
+                            }, FrameLayout.LayoutParams(-1, -1))
+                            else addView(home.label(if (item == null) "♪" else item.title.take(2).uppercase(), 13,
+                                home.tint(home.muted, 0x99), 700).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
+                            if (item != null) {
+                                contentDescription = if (playing) "${item.title}, en lecture" else "Écouter ${item.title}"
+                                setOnClickListener { touch(this); playRecent(item) }
+                                RadioMotion.pressScale(this, .92f)
+                            }
+                        }, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+                    }, LinearLayout.LayoutParams(0, -1, 1f).apply { if (column < 2) marginEnd = home.dp(6) })
+                }
+            }, LinearLayout.LayoutParams(-1, 0, 1f).apply { if (line > 0) topMargin = home.dp(6) })
+        }
+    }
+
     fun bind(state: MediaState) {
         if (!::name.isInitialized) return
+        val air = RadioBrowser.key(state.mediaId).takeIf { state.playing }
+        if (air != onAir) { onAir = air; renderRecents() }
         logo.setImageBitmap(state.artwork)
         // The radio names a station's current programme as the title and the station under it; here the station
         // stays large and the programme moves to the guide line below.

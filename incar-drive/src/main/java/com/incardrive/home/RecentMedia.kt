@@ -6,7 +6,7 @@ import android.graphics.BitmapFactory
 import java.io.File
 
 /**
- * The last six things played, with their artwork, for the covers of the Studio media card: a tap opens the app that
+ * The last twelve things played (six radios for the Cabine), with their artwork, for the media card's covers: a tap opens the app that
  * played it. Kept in the app's own files, nothing leaves the head unit.
  */
 internal class RecentMedia(context: Context) {
@@ -60,7 +60,7 @@ internal class RecentMedia(context: Context) {
 
     companion object {
         const val KEY = "recent_media"
-        const val MAX = 6
+        const val MAX = 12
         private const val SIZE = 160
 
         /** [item] first, without its older copy, at most [MAX]; and the ones that fell off the end. */

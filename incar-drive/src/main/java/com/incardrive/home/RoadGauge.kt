@@ -1358,6 +1358,7 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
     // The bend drawn this frame, -1 left to 1 right: a close turn of the guidance, else the car's own turning.
     private var roadCurve = 0f
 
+
     /**
      * Cabine: the road as an assisted-driving screen shows it. Three lanes in perspective on a pale ground, the car
      * from behind in the middle one, and a carpet of light ahead of it in its lane: blue, or the traffic's colours
@@ -1366,7 +1367,14 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
      * distance; 50 and 100 metres are marked beside it.
      */
     private fun drawAssist(canvas: Canvas, w: Float, h: Float, bend: Float) {
-        roadCurve = if (bend != 0f) bend * .8f else steer
+        // A close junction of the guidance: a square turn opens a side road at its distance, a roundabout lies across
+        // the road; only a slight turn (a fork, a slip road) still bends the road itself.
+        // Drawn nearer than it really is, as assisted-driving screens do: a junction 200 m away would otherwise be a
+        // hair-thin line at the horizon. The distance written beside it stays the real one.
+        val junction = maneuver?.takeIf { liveMeters in 0..JUNCTION_METERS && stoppedFade < 1f &&
+            (it.turn == Turn.ROUNDABOUT || ((it.turn == Turn.LEFT || it.turn == Turn.RIGHT) && !it.slight)) }
+        val junctionMeters = junction?.let { liveMeters!! * JUNCTION_SCALE + if (it.turn == Turn.ROUNDABOUT) 10f else 5f }
+        roadCurve = if (bend != 0f && junction == null) bend * .8f else steer
         val cx = w / 2f
         val horizon = h * .27f
         val nearHalf = w * .8f
@@ -1409,22 +1417,59 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
             band(y0, y1, .85f, color, 0x40, 0x00)
             band(y0, y1, .5f, color, 0xF2, 0x26)
         }
+        // With a junction ahead the carpet runs to it, then turns with the route (drawn further down).
+        val carpetEnd = if (junction != null) (junctionMeters!! - 3f).coerceAtLeast(0f).coerceAtMost(160f) else 160f
         val stretches = aheadFlow.ifEmpty { flow?.let { listOf(FlowStretch(0, 400, it)) } ?: emptyList() }
-        if (stretches.isEmpty()) carpet(0f, 160f, guideColor)
+        if (stretches.isEmpty()) carpet(0f, carpetEnd, guideColor)
         else {
             var shownTo = 0f
             for ((from, to, stretchFlow) in stretches) {
-                if (from > 160) break
+                if (from > carpetEnd) break
                 if (from > shownTo) carpet(shownTo, from.toFloat(), guideColor)
-                carpet(from.toFloat(), to.toFloat().coerceAtMost(160f), stretchFlow.color)
+                carpet(from.toFloat(), to.toFloat().coerceAtMost(carpetEnd), stretchFlow.color)
                 shownTo = to.toFloat()
             }
-            if (shownTo < 160f) carpet(shownTo, 160f, guideColor)
+            if (shownTo < carpetEnd) carpet(shownTo, carpetEnd, guideColor)
+        }
+        val routeColor = stretches.lastOrNull { it.from <= carpetEnd }?.flow?.color ?: guideColor
+        // The side roads of the junction, on the same asphalt as the road.
+        var gapSide = 0f
+        var gapNear = 0f
+        var gapFar = 0f
+        val asphalt = if (dark) linear(0f, horizon, 0f, h, 0x00283040, 0xFF283040.toInt())
+            else if (glare) linear(0f, horizon, 0f, h, 0x4D7E8A9C, 0xFF6F7B8D.toInt())
+            else linear(0f, horizon, 0f, h, 0x339AA6B6, 0xFF8E9AAB.toInt())
+        fun sideRoad(side: Float, centre: Float) {
+            val near = at(centre - SIDE_ROAD_HALF)
+            val far = at(centre + SIDE_ROAD_HALF)
+            val end = if (side > 0) w + 4 * density else -4 * density
+            path.reset()
+            path.moveTo(mid(near) + side * half(near), near)
+            path.lineTo(end, near + (near - far) * .15f)
+            path.lineTo(end, far)
+            path.lineTo(mid(far) + side * half(far), far)
+            path.close()
+            roadPaint.shader = asphalt
+            canvas.drawPath(path, roadPaint)
+            roadPaint.shader = null
+        }
+        if (junction != null) {
+            val m = junctionMeters!!
+            when (junction.turn) {
+                Turn.LEFT, Turn.RIGHT -> {
+                    gapSide = if (junction.turn == Turn.LEFT) -1f else 1f
+                    gapNear = at(m - SIDE_ROAD_HALF)
+                    gapFar = at(m + SIDE_ROAD_HALF)
+                    sideRoad(gapSide, m)
+                }
+                else -> { sideRoad(-1f, m + RING_METERS); sideRoad(1f, m + RING_METERS) }
+            }
         }
         // Chevrons of light running forward along the path, quicker with the car.
         linePaint.strokeCap = Paint.Cap.ROUND
         for (k in 0 until 6) {
             val d = 6f + (k + flowPhase) * 22f
+            if (junction != null && d > carpetEnd) continue
             val y = at(d)
             val hw = half(y) / 3f * .3f
             val fade = (1f - d / 140f).coerceIn(0f, 1f)
@@ -1438,19 +1483,29 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         }
         // The lane lines: solid at the edges, dashed between the lanes, running down with the car.
         val line = if (dark) 0xB3FFFFFF.toInt() else Color.WHITE
-        fun stroke(f: Float, y0: Float, y1: Float) {
-            val n = 6
+        fun stroke(f: Float, y0: Float, y1: Float, n: Int = 6) {
             for (i in 0 until n) {
                 val ya = y0 + (y1 - y0) * i / n
                 val yb = y0 + (y1 - y0) * (i + 1) / n
+                // The edge opens where the side road joins.
+                if (gapSide != 0f && f == gapSide && (ya + yb) / 2f in gapFar..gapNear) continue
                 markPaint.color = ColorUtils.setAlphaComponent(line, (Color.alpha(line) * (.35f + .65f * share(ya))).toInt())
                 markPaint.strokeWidth = (.9f + 3.2f * share(ya)) * density * if (glare) 1.3f else 1f
                 canvas.drawLine(mid(ya) + f * half(ya), ya, mid(yb) + f * half(yb), yb, markPaint)
             }
         }
         markPaint.strokeCap = Paint.Cap.BUTT
-        stroke(-1f, h, horizon)
-        stroke(1f, h, horizon)
+        stroke(-1f, h, horizon, 40)
+        stroke(1f, h, horizon, 40)
+        // The side road's own edges, running out to the side of the card.
+        if (gapSide != 0f) {
+            markPaint.color = line
+            for (y in floatArrayOf(gapNear, gapFar)) {
+                markPaint.strokeWidth = (.9f + 3.2f * share(y)) * density * if (glare) 1.3f else 1f
+                val x = mid(y) + gapSide * half(y)
+                canvas.drawLine(x, y, if (gapSide > 0) w else 0f, y + if (y == gapNear) (gapNear - gapFar) * .15f else 0f, markPaint)
+            }
+        }
         val period = 12f
         val dash = 5f
         var d = -(rolled % period) - period
@@ -1492,9 +1547,15 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
             val y = at(metres.toFloat().coerceAtMost(150f))
             drawCameraMark(canvas, minOf(mid(y) + half(y) + 10 * density, w - 52 * density), y, metres)
         }
-        // The next turn of the guidance: an arrow lying on the carpet, bending to its side, with the distance.
+        // The next turn of the guidance, at its distance on the road.
         val turn = maneuver ?: return
         val meters = liveMeters ?: return
+        if (meters > JUNCTION_METERS) return
+        if (junction != null) {
+            if (junction.turn == Turn.ROUNDABOUT) drawAssistRoundabout(canvas, w, junctionMeters!!, meters, junction.exit ?: 2, routeColor, ::at, ::mid, ::half)
+            else drawAssistTurn(canvas, w, junctionMeters!!, meters, if (junction.turn == Turn.LEFT) -1f else 1f, routeColor, ::at, ::mid, ::half)
+            return
+        }
         if (meters > 300) return
         val side = when (turn.turn) { Turn.LEFT -> -1f; Turn.RIGHT -> 1f; else -> 0f }
         val near = at(8f)
@@ -1525,6 +1586,151 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.color = guideColor
         canvas.drawText(if (meters < 15) "ici" else "${(meters / 10) * 10} m", mid(far), headY - size - 6 * density, textPaint)
+    }
+
+    /** The route as a band of light through [points] (x, y pairs), its width following the depth of each point. */
+    private fun drawRouteBand(canvas: Canvas, points: List<Pair<Float, Float>>, width: (Float) -> Float, color: Int) {
+        if (points.size < 2) return
+        linePaint.strokeCap = Paint.Cap.ROUND
+        linePaint.shader = null
+        for (pass in 0..1) {
+            for (i in 0 until points.size - 1) {
+                val (x0, y0) = points[i]
+                val (x1, y1) = points[i + 1]
+                val wide = width((y0 + y1) / 2f)
+                linePaint.color = ColorUtils.setAlphaComponent(color, if (pass == 0) 0x40 else 0xE6)
+                linePaint.strokeWidth = if (pass == 0) wide * 1.7f else wide
+                canvas.drawLine(x0, y0, x1, y1, linePaint)
+            }
+        }
+    }
+
+    /** An arrow head at the end of the route, pointing from (fromX, fromY) to (x, y). */
+    private fun drawRouteHead(canvas: Canvas, fromX: Float, fromY: Float, x: Float, y: Float, size: Float) {
+        val dx = x - fromX
+        val dy = y - fromY
+        val length = kotlin.math.hypot(dx, dy).takeIf { it > 0f } ?: return
+        val ux = dx / length
+        val uy = dy / length
+        arrowPaint.shader = null
+        arrowPaint.color = Color.WHITE
+        path.reset()
+        path.moveTo(x + ux * size, y + uy * size)
+        path.lineTo(x - uy * size * .8f, y + ux * size * .8f)
+        path.lineTo(x + uy * size * .8f, y - ux * size * .8f)
+        path.close()
+        canvas.drawPath(path, arrowPaint)
+    }
+
+    private fun drawJunctionLabel(canvas: Canvas, x: Float, y: Float, meters: Int) {
+        textPaint.typeface = Fonts.get(800)
+        textPaint.textSize = 12 * density
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.color = guideColor
+        val m = meters
+        canvas.drawText(if (m < 15) "ici" else "${(m / 10) * 10} m", x, y, textPaint)
+    }
+
+    /**
+     * Cabine: a square turn [meters] ahead, to [side] (-1 left, 1 right): the route runs up the car's lane, turns in a
+     * curve into the side road and leaves the card along it, with its arrow and the distance.
+     */
+    private fun drawAssistTurn(canvas: Canvas, w: Float, meters: Float, real: Int, side: Float, color: Int,
+                               at: (Float) -> Float, mid: (Float) -> Float, half: (Float) -> Float) {
+        val start = (meters - 3f).coerceAtLeast(0f)
+        val y0 = at(start)
+        val yc = at(meters)
+        val roadDepth = (at(meters - SIDE_ROAD_HALF) - at(meters + SIDE_ROAD_HALF))
+        val outX = if (side > 0) w - 22 * density else 22 * density
+        // A curve from the lane into the middle of the side road, then straight out.
+        val points = ArrayList<Pair<Float, Float>>()
+        val cornerX = mid(yc) + side * half(yc) * .2f
+        val endX = mid(yc) + side * (half(yc) + roadDepth * 1.4f)
+        for (i in 0..12) {
+            val t = i / 12f
+            val u = 1 - t
+            points += (u * u * mid(y0) + 2 * u * t * cornerX + t * t * endX) to (u * u * y0 + 2 * u * t * yc + t * t * yc)
+        }
+        points += outX to yc
+        drawRouteBand(canvas, points, { y -> minOf(half(y) / 3f * .55f, roadDepth * .55f).coerceAtLeast(2f * density) }, color)
+        // Chevrons along the side road, pointing out.
+        linePaint.color = 0xCCFFFFFF.toInt()
+        linePaint.strokeWidth = maxOf(1.5f * density, roadDepth * .08f)
+        val step = roadDepth * 1.1f
+        var x = endX + side * step * .4f
+        while ((outX - x) * side > step * .5f) {
+            val c = roadDepth * .22f
+            canvas.drawLine(x - side * c, yc - c, x, yc, linePaint)
+            canvas.drawLine(x - side * c, yc + c, x, yc, linePaint)
+            x += side * step
+        }
+        drawRouteHead(canvas, outX - side * roadDepth, yc, outX, yc, maxOf(5f * density, roadDepth * .45f))
+        drawJunctionLabel(canvas, mid(yc) + side * half(yc) * .5f, yc - roadDepth * .9f - 4 * density, real)
+    }
+
+    /**
+     * Cabine: a roundabout [meters] ahead, drawn in perspective: the ring of asphalt with its lines, the island in the
+     * middle, the roads leaving it on both sides and ahead. The route enters at the bottom and goes round the right way
+     * (anticlockwise, driving on the right) to its [exit]: 1 the first road on the right, 2 straight on, 3 the left,
+     * 4 back the way it came.
+     */
+    private fun drawAssistRoundabout(canvas: Canvas, w: Float, meters: Float, real: Int, exit: Int, color: Int,
+                                     at: (Float) -> Float, mid: (Float) -> Float, half: (Float) -> Float) {
+        val entry = meters
+        val cy = at(entry + RING_METERS)
+        val cx = mid(cy)
+        val ry = (at(entry) - at(entry + RING_METERS * 2)) / 2f
+        val rx = half(cy) * 1.25f
+        // The ring of asphalt, its outer edge line, and the island.
+        val asphalt = if (dark) 0xFF2E3747.toInt() else if (glare) 0xFF76828F.toInt() else 0xFF8693A4.toInt()
+        roadPaint.shader = null
+        roadPaint.color = asphalt
+        rect.set(cx - rx * 1.12f, cy - ry * 1.12f, cx + rx * 1.12f, cy + ry * 1.12f)
+        canvas.drawOval(rect, roadPaint)
+        val line = if (dark) 0xB3FFFFFF.toInt() else Color.WHITE
+        markPaint.color = line
+        markPaint.strokeWidth = 2f * density
+        markPaint.style = Paint.Style.STROKE
+        canvas.drawOval(rect, markPaint)
+        // The lane line inside the ring, dashed.
+        markPaint.strokeWidth = 1.2f * density
+        markPaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(6 * density, 6 * density), 0f)
+        rect.set(cx - rx * .78f, cy - ry * .78f, cx + rx * .78f, cy + ry * .78f)
+        canvas.drawOval(rect, markPaint)
+        markPaint.pathEffect = null
+        markPaint.style = Paint.Style.FILL_AND_STROKE
+        // The island: grass with a kerb.
+        roadPaint.color = if (dark) 0xFF1F3A2C.toInt() else 0xFF8CC79A.toInt()
+        rect.set(cx - rx * .5f, cy - ry * .5f, cx + rx * .5f, cy + ry * .5f)
+        canvas.drawOval(rect, roadPaint)
+        markPaint.style = Paint.Style.STROKE
+        markPaint.strokeWidth = 2f * density
+        markPaint.color = if (dark) 0xFF5A6476.toInt() else Color.WHITE
+        canvas.drawOval(rect, markPaint)
+        markPaint.style = Paint.Style.FILL_AND_STROKE
+        // The route: up the lane, round the ring at its middle, out along the exit.
+        fun ring(angle: Double, scale: Float = .78f) =
+            (cx + rx * scale * kotlin.math.cos(angle).toFloat()) to (cy - ry * scale * kotlin.math.sin(angle).toFloat())
+        val exitAngle = 1.5 * Math.PI + exit.coerceIn(1, 4) * Math.PI / 2
+        val points = ArrayList<Pair<Float, Float>>()
+        val start = (entry - 3f).coerceAtLeast(0f)
+        points += mid(at(start)) to at(start)
+        points += ring(1.5 * Math.PI, 1.12f).let { (x, y) -> (x + rx * .1f) to y }
+        var a = 1.5 * Math.PI + .25
+        while (a < exitAngle) { points += ring(a); a += .12 }
+        points += ring(exitAngle)
+        val out = ring(exitAngle, 1.9f)
+        points += out
+        drawRouteBand(canvas, points, { y -> minOf(half(y) / 3f * .5f, ry * .32f).coerceAtLeast(1.5f * density) }, color)
+        val before = points[points.size - 2]
+        drawRouteHead(canvas, before.first, before.second, out.first, out.second, maxOf(5f * density, ry * .2f))
+        // The exit's number in the island, and the distance under the ring.
+        textPaint.typeface = Fonts.get(800)
+        textPaint.textSize = maxOf(11f * density, ry * .42f).coerceAtMost(18f * density)
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.color = if (dark) Color.WHITE else 0xFF1C3A26.toInt()
+        canvas.drawText(exit.toString(), cx, cy + textPaint.textSize * .35f, textPaint)
+        drawJunctionLabel(canvas, cx, cy - ry * 1.12f - 5 * density, real)
     }
 
     /** A speed camera beside the road: a red disc with its distance. */
@@ -1883,6 +2089,14 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
     }
 
     private companion object {
+        /** How far ahead a junction is drawn on the Cabine's road: it slides down towards the car as it comes. */
+        const val JUNCTION_METERS = 200
+        /** Half the width of a side road, in metres along the road. */
+        const val SIDE_ROAD_HALF = 5f
+        /** How much nearer than real a junction is drawn. */
+        const val JUNCTION_SCALE = .3f
+        /** From the entry of a roundabout to its middle, in metres. */
+        const val RING_METERS = 16f
         // A turn is drawn on the road within this distance; the countdown bar fills over the second one.
         const val FADE_S = .45f
         const val NEAR_M = 400

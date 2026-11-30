@@ -29,7 +29,6 @@ class MediaAccessService : NotificationListenerService() {
                     val offAt = prefs.getLong("screen_off_at", 0L)
                     if (offAt in 1..now && now - offAt >= MediaResume.SLEEP_MS) {
                         MediaResume.get(context).onDriveStart("wake:$offAt")
-                        HotspotReminder.driveStarted(context, "wake:$offAt")
                     }
                 }
             }
@@ -89,15 +88,16 @@ class MediaAccessService : NotificationListenerService() {
 
     /**
      * A destination picked on the home screen (Maison, Travail, a place): the navigation app has to open to start
-     * guiding, but the driver asked to stay on the home screen, so it comes back two seconds after the guidance is
-     * seen, with either app. Android lets an app holding « display over other apps » bring its own screen forward.
+     * guiding, but the driver asked to stay on the home screen, so it comes back as soon as the guidance is seen
+     * (at least 2.5 s after the tap), with either app. Android lets an app holding « display over other apps » bring its own screen forward.
      * True when a return was scheduled.
      */
     private fun returnAfterPick(): Boolean {
         val picked = HomeVisibility.destinationPickedAt
         if (picked == 0L || NavWatch.nav.value == null) return false
         HomeVisibility.destinationPickedAt = 0L
-        if (android.os.SystemClock.elapsedRealtime() - picked > PICK_WINDOW_MS) return false
+        val since = android.os.SystemClock.elapsedRealtime() - picked
+        if (since > PICK_WINDOW_MS) return false
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({
             if (NavWatch.nav.value != null && !HomeVisibility.shown && android.provider.Settings.canDrawOverlays(this)) {
@@ -106,13 +106,17 @@ class MediaAccessService : NotificationListenerService() {
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
-        }, 2_000)
+        // A guidance already running before the tap gives Maps time to take the new destination first.
+        }, maxOf(RETURN_DELAY_MS, MIN_AFTER_PICK_MS - since))
         return true
     }
 
     private companion object {
         // How long after the tap a guidance start still counts as that destination's.
         const val PICK_WINDOW_MS = 90_000L
+        // Just long enough for Maps to settle on its guidance before the home screen comes back over it.
+        const val RETURN_DELAY_MS = 600L
+        const val MIN_AFTER_PICK_MS = 2_500L
     }
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
