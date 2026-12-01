@@ -239,12 +239,7 @@ class HomeActivity : Activity() {
 
     override fun attachBaseContext(newBase: Context) {
         val saved = newBase.getSharedPreferences(PREFS, MODE_PRIVATE)
-        val appearance = Appearance.restore(saved)
-        // Cabine « toujours sombre », like the reference cabin's black screen, whatever the theme says.
-        val alwaysDark = saved.getString(LOOK, null) == CABIN && saved.getBoolean(CABIN_DARK, false)
-        val night = if (alwaysDark) Configuration.UI_MODE_NIGHT_YES
-            else appearance.night ?: if (if (appearance == Appearance.SUN) sunNight(saved) else systemNight(newBase) ?: false)
-            Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        val night = if (nightFor(newBase, saved)) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
         val type = newBase.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
         super.attachBaseContext(newBase.createConfigurationContext(Configuration().apply { uiMode = type or night }))
     }
@@ -584,18 +579,6 @@ class HomeActivity : Activity() {
      * and the screen turns to night by itself as soon as the clock is set and says so.
      */
     /** Night while the sun is below the horizon in the driver's city; day while the clock cannot be believed yet. */
-    private fun sunNight(saved: SharedPreferences): Boolean {
-        if (System.currentTimeMillis() < CLOCK_FLOOR) return false
-        val city = RadioCity.restore(saved.getString(CITY, null))
-        return SunPosition.at(Instant.now(), city.latitude, city.longitude).elevation < -0.8
-    }
-
-    private fun systemNight(context: Context): Boolean? {
-        val installed = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
-        if (System.currentTimeMillis() < maxOf(installed, CLOCK_FLOOR)) return false
-        return runCatching { SystemNight.isNight(context) }.getOrNull()
-    }
-
     private val tick = object : Runnable {
         override fun run() {
             val now = LocalDateTime.now()
@@ -3880,7 +3863,7 @@ class HomeActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         val bubbleOn = prefs.getBoolean(NavBubble.ENABLED, true) && Settings.canDrawOverlays(this@HomeActivity)
-        setting("Bulle de guidage", "Flèche, distance et arrivée au-dessus des autres applis pendant un itinéraire",
+        setting("Bulle de guidage", "Flèche, distance et arrivée au-dessus des autres applis pendant un itinéraire, quand la barre du bas partout est coupée",
             if (bubbleOn) "ON" else "OFF") {
             if (!Settings.canDrawOverlays(this@HomeActivity)) {
                 // Android's « display over other apps » for Incar Drive; the bubble starts once it is allowed.
@@ -3892,7 +3875,7 @@ class HomeActivity : Activity() {
             }
         }
         val dockOn = prefs.getBoolean(DockOverlay.ENABLED, true) && Settings.canDrawOverlays(this@HomeActivity)
-        setting("Barre du bas partout", "Accueil, tes applis, le lecteur et l’heure restent en bas de l’écran dans les autres applis",
+        setting("Barre du bas partout", "Accueil, tes applis, le guidage, le lecteur et l’heure en bas des autres applis ; petite poignée pendant une vidéo plein écran",
             if (dockOn) "ON" else "OFF") {
             if (!Settings.canDrawOverlays(this@HomeActivity)) {
                 prefs.edit().putBoolean(DockOverlay.ENABLED, true).apply()
@@ -4140,6 +4123,30 @@ class HomeActivity : Activity() {
         (Color.blue(color) + (255 - Color.blue(color)) * amount).toInt())
 
     internal companion object {
+        /**
+         * Whether the home screen shows its night colours now, as the driver set it (system, day, night, the sun, or
+         * Cabine « toujours sombre »): also read by the bar kept over the other apps.
+         */
+        fun nightFor(context: Context, saved: SharedPreferences = context.getSharedPreferences(PREFS, MODE_PRIVATE)): Boolean {
+            // Cabine « toujours sombre », like the reference cabin's black screen, whatever the theme says.
+            if (saved.getString(LOOK, null) == CABIN && saved.getBoolean(CABIN_DARK, false)) return true
+            val appearance = Appearance.restore(saved)
+            appearance.night?.let { return it == Configuration.UI_MODE_NIGHT_YES }
+            return (if (appearance == Appearance.SUN) sunNight(saved) else systemNight(context)) ?: false
+        }
+
+        private fun sunNight(saved: SharedPreferences): Boolean {
+            if (System.currentTimeMillis() < CLOCK_FLOOR) return false
+            val city = RadioCity.restore(saved.getString(CITY, null))
+            return SunPosition.at(Instant.now(), city.latitude, city.longitude).elevation < -0.8
+        }
+
+        private fun systemNight(context: Context): Boolean? {
+            val installed = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
+            if (System.currentTimeMillis() < maxOf(installed, CLOCK_FLOOR)) return false
+            return runCatching { SystemNight.isNight(context) }.getOrNull()
+        }
+
         const val REQUEST_BLUETOOTH = 5
         const val CALL_GREEN = 0xFF1FA35B.toInt()
         const val CALL_RED = 0xFFE5394F.toInt()

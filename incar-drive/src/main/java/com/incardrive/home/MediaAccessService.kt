@@ -48,18 +48,20 @@ class MediaAccessService : NotificationListenerService() {
             })
             watchingScreen = true
         }
-        HomeVisibility.changed = {
-            bubble.render(NavWatch.nav.value, NavWatch.source)
-            dock.render()
-        }
+        HomeVisibility.changed = { overlays() }
         refresh(current())
-        dock.render()
     }
 
     override fun onDestroy() {
         if (watchingScreen) runCatching { unregisterReceiver(screen) }
         watchingScreen = false
         super.onDestroy()
+    }
+
+    /** The bar kept at the foot of the other apps carries the guidance; the bubble only when the bar is off. */
+    private fun overlays() {
+        dock.render(NavWatch.nav.value, NavWatch.source)
+        if (dock.showing) bubble.hide() else bubble.render(NavWatch.nav.value, NavWatch.source)
     }
 
     override fun onListenerDisconnected() {
@@ -74,7 +76,7 @@ class MediaAccessService : NotificationListenerService() {
         // The guidance changes every few metres: its own notification is read at once, without asking Android for
         // the whole list again each time.
         if (NavWatch.post(sbn, this)) {
-            bubble.render(NavWatch.nav.value, NavWatch.source)
+            overlays()
             returnAfterPick()
             return
         }
@@ -88,7 +90,7 @@ class MediaAccessService : NotificationListenerService() {
     private fun refresh(active: List<StatusBarNotification>?) {
         CallWatch.refresh(active.orEmpty(), this)
         NavWatch.refresh(active.orEmpty(), this)
-        bubble.render(NavWatch.nav.value, NavWatch.source)
+        overlays()
         returnAfterPick()
     }
 
