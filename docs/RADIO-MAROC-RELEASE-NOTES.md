@@ -1,3 +1,5 @@
+La bulle flottante de la radio est désactivée par défaut, y compris si elle était activée : la barre du bas d’Incar Drive (1.0.42 et suivantes) montre déjà la station avec lecture/pause et suivant au-dessus des autres applis. Pour la retrouver : Réglages de la radio › Mini-lecteur › Bulle flottante.
+
 Sur l’accueil Incar Drive, la petite fenêtre de la radio ne s’affiche plus : la carte média de l’accueil montre déjà la station et ses boutons, et la place reste libre pour la fenêtre de Google Maps. La radio continue de jouer. Au-dessus des autres applis, la petite fenêtre reste comme avant.
 
 Avec l’accueil Incar Drive, la radio repart toute seule : au démarrage de la voiture, Incar Drive relance la dernière station écoutée, sans ouvrir la radio ni appuyer sur Lecture. Le bouton « Écouter Radio Maroc & Coran » de l’accueil fait de même en un appui. Seul Incar Drive, signé avec la même clé que la radio, peut la démarrer ainsi.

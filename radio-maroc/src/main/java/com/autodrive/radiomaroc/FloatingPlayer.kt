@@ -31,8 +31,19 @@ internal enum class MiniPlayerMode(val label: String) {
 
     companion object {
         const val KEY = "mini_player_mode"
-        fun restore(prefs: SharedPreferences): MiniPlayerMode =
-            entries.firstOrNull { it.name == prefs.getString(KEY, null) } ?: OFF
+        /** Set once the 2.5.51 change below has been applied, so a bubble turned on again afterwards stays on. */
+        private const val OFF_BY_DEFAULT = "mini_player_off_2551"
+
+        fun restore(prefs: SharedPreferences): MiniPlayerMode {
+            // 2.5.51: Incar Drive's bar now shows the radio over every app, so the bubble is off by default, also
+            // where an earlier version had turned it on. The listener can choose it again in the settings.
+            if (!prefs.getBoolean(OFF_BY_DEFAULT, false)) {
+                val edit = prefs.edit().putBoolean(OFF_BY_DEFAULT, true)
+                if (prefs.getString(KEY, null) == BUBBLE.name) edit.putString(KEY, OFF.name)
+                edit.apply()
+            }
+            return entries.firstOrNull { it.name == prefs.getString(KEY, null) } ?: OFF
+        }
     }
 }
 

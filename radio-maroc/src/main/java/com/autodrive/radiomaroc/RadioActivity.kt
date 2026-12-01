@@ -116,7 +116,6 @@ class RadioActivity : ComponentActivity() {
         val HEAD_UNIT_PACKAGES = listOf("com.carsyso.main", "com.carsyso.bluetooth", "com.suding.settings")
         const val PREFERENCES = "radio_maroc"
         const val APPEARANCE = "appearance"
-        const val MINI_PLAYER = "mini_player"
         // Across recreations, so a screen that keeps disagreeing with the system night mode cannot loop.
         private var lastNightRecreate = 0L
         const val LEGACY_DAY_APPEARANCE = "day_appearance"
@@ -861,8 +860,8 @@ class RadioActivity : ComponentActivity() {
      */
     private fun ensureMiniMode() {
         if (!carScreen || television || prefs.contains(MiniPlayerMode.KEY)) return
-        val mode = if (prefs.getBoolean(MINI_PLAYER, true)) MiniPlayerMode.BUBBLE else MiniPlayerMode.OFF
-        prefs.edit().putString(MiniPlayerMode.KEY, mode.name).apply()
+        // Off by default since 2.5.51: Incar Drive's bar already keeps the radio in sight over the other apps.
+        prefs.edit().putString(MiniPlayerMode.KEY, MiniPlayerMode.OFF.name).apply()
     }
 
     private val canFloat get() = Settings.canDrawOverlays(this)
