@@ -31,7 +31,8 @@ import java.util.Locale
  * The home screen's bottom bar, kept at the foot of the screen while another app is in front (Maps, YouTube, the
  * radio…): the home key, the driver's apps of the bar, the guidance while Maps or Waze guides, what plays with play /
  * pause and next, and the time, in the home screen's day or night colours. While an app shows a video in full screen
- * it shrinks to a small handle, which a tap opens again for a few seconds. Drawn with Android's documented « display
+ * it shrinks to a small handle, which a tap opens again for a few seconds. The arrow at its end lowers it into the same
+ * handle, to reach the app's own tabs underneath, until the handle is tapped or another app comes to the front. Drawn with Android's documented « display
  * over other apps » permission, like the guidance bubble, from the notification service that stays on. It steps aside
  * while the home screen, which has its own bar, is shown.
  */
@@ -84,6 +85,9 @@ internal class DockOverlay(private val context: Context) {
     private var seenStatusBar = false
     private var probe: View? = null
     private var openedUntil = 0L
+    // Lowered by the driver to reach the app's own buttons under the bar: the handle, until it is tapped or the app changes.
+    private var lowered = false
+    private var loweredOver: String? = null
     private val media = MediaSessions(context) { main.post { renderMedia() } }.apply { followActive = true }
 
     private val tick = object : Runnable {
@@ -117,6 +121,7 @@ internal class DockOverlay(private val context: Context) {
         renderApps()
         renderGuide()
         renderMedia()
+        renderSize()
     }
 
     fun hide() {
@@ -126,6 +131,7 @@ internal class DockOverlay(private val context: Context) {
         probe = null
         main.removeCallbacks(tick)
         main.removeCallbacks(collapse)
+        lowered = false
         media.stop()
         runCatching { windowManager.removeView(view) }
     }
@@ -178,8 +184,12 @@ internal class DockOverlay(private val context: Context) {
                 LinearLayout.LayoutParams(dp(1), dp(20)).apply { marginStart = dp(4); marginEnd = dp(4) })
             apps = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
             addView(apps, LinearLayout.LayoutParams(-2, -1))
-            spacer = View(context)
-            addView(spacer, LinearLayout.LayoutParams(0, 1, 1f))
+            // A tap on the bar's empty middle lowers it, like the arrow at its end.
+            spacer = View(context).apply {
+                contentDescription = "Baisser la barre"
+                setOnClickListener { lower() }
+            }
+            addView(spacer, LinearLayout.LayoutParams(0, -1, 1f))
             addView(guideView(), LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginStart = dp(6); marginEnd = dp(6) })
             // What plays: a tap opens its app, the keys play / pause and skip.
             addView(LinearLayout(context).apply {
@@ -199,6 +209,11 @@ internal class DockOverlay(private val context: Context) {
             }, LinearLayout.LayoutParams(dp(180), dp(34)))
             clock = text(15f, palette.text, true)
             addView(clock, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+            // Lowers the bar into the handle so the app's own tabs underneath (Maps, YouTube) can be reached.
+            addView(icon(R.drawable.ic_home_chevron, "Baisser la barre") { lower() }.apply {
+                rotation = 90f
+                alpha = .75f
+            }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(4) })
         }
         // In full screen: a short line at the foot of the screen; a tap opens the bar again.
         handle = FrameLayout(context).apply {
@@ -208,7 +223,7 @@ internal class DockOverlay(private val context: Context) {
             }, FrameLayout.LayoutParams(dp(72), dp(5), Gravity.CENTER))
             contentDescription = "Afficher la barre"
             setOnClickListener {
-                openedUntil = System.currentTimeMillis() + OPEN_MS
+                if (lowered) lowered = false else openedUntil = System.currentTimeMillis() + OPEN_MS
                 renderSize()
             }
             visibility = View.GONE
@@ -319,7 +334,9 @@ internal class DockOverlay(private val context: Context) {
         val view = root ?: return
         main.removeCallbacks(collapse)
         val now = System.currentTimeMillis()
-        val small = fullScreen && now >= openedUntil
+        // Lowered over one app: up again once another one is in front.
+        if (lowered && HomeVisibility.front != loweredOver) lowered = false
+        val small = lowered || (fullScreen && now >= openedUntil)
         if (fullScreen && !small) main.postDelayed(collapse, openedUntil - now)
         bar.visibility = if (small) View.GONE else View.VISIBLE
         handle.visibility = if (small) View.VISIBLE else View.GONE
@@ -329,6 +346,13 @@ internal class DockOverlay(private val context: Context) {
         params.width = width
         params.height = height
         runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
+    private fun lower() {
+        lowered = true
+        loweredOver = HomeVisibility.front
+        openedUntil = 0L
+        renderSize()
     }
 
     /** The same apps as the home screen's bar, the one in front marked with a light pill. */

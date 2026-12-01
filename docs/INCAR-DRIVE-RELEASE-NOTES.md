@@ -1,8 +1,11 @@
-Incar Drive 1.0.43 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.44 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
 **Changements**
+- Barre du bas : la flèche ⌄ à droite (ou un appui sur son milieu vide) la baisse en petite poignée, pour atteindre les onglets de l’appli cachés dessous (Maps, YouTube). Un appui sur la poignée la remonte ; elle revient aussi en changeant d’appli depuis la barre ou en repassant par l’accueil.
+
+Comprend aussi la 1.0.43 :
 - Barre du bas dans les autres applis : elle prend les couleurs jour / nuit de l’accueil (même réglage Apparence).
 - Guidage dans la barre : pendant un itinéraire Maps ou Waze, la flèche, la distance, la consigne et le temps restant (en vert, orange ou rouge) s’affichent dans la barre, à la place de la bulle. Un appui rouvre l’appli de navigation. La bulle revient seulement si la barre est coupée.
 - Vidéo en plein écran : la barre se réduit à une petite poignée en bas ; un appui la rouvre 8 secondes.
