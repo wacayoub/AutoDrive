@@ -31,6 +31,7 @@ import java.util.Locale
  * The home screen's bottom bar, kept at the foot of the screen while another app is in front (Maps, YouTube, the
  * radio…): the home key, the driver's apps of the bar, the guidance while Maps or Waze guides, what plays with play /
  * pause and next, and the time, in the home screen's day or night colours. While an app shows a video in full screen
+ * and over Maps or Waze (whose own panels sit at the foot of the screen)
  * it shrinks to a small handle, which a tap opens again for a few seconds. The arrow at its end lowers it into the same
  * handle, to reach the app's own tabs underneath, until the handle is tapped or another app comes to the front. Drawn with Android's documented « display
  * over other apps » permission, like the guidance bubble, from the notification service that stays on. It steps aside
@@ -329,15 +330,20 @@ internal class DockOverlay(private val context: Context) {
         guideLeft.setTextColor(palette.traffic(current.flow))
     }
 
-    /** The whole bar, or the handle while an app shows a video in full screen. */
+    /** The whole bar, or the handle while an app shows a video in full screen or Maps / Waze is in front. */
     private fun renderSize() {
         val view = root ?: return
         main.removeCallbacks(collapse)
         val now = System.currentTimeMillis()
         // Lowered over one app: up again once another one is in front.
         if (lowered && HomeVisibility.front != loweredOver) lowered = false
-        val small = lowered || (fullScreen && now >= openedUntil)
-        if (fullScreen && !small) main.postDelayed(collapse, openedUntil - now)
+        // Over Maps or Waze the bar would hide their own bottom panel (time left, end of the route, the tabs): there it
+        // waits as the handle too, a tap opening it for a few seconds.
+        val front = HomeVisibility.front
+        val overNavigation = front != null && (front == navSource || front in NavBubble.NAVIGATION_APPS)
+        val aside = fullScreen || overNavigation
+        val small = lowered || (aside && now >= openedUntil)
+        if (aside && !small) main.postDelayed(collapse, openedUntil - now)
         bar.visibility = if (small) View.GONE else View.VISIBLE
         handle.visibility = if (small) View.VISIBLE else View.GONE
         val width = if (small) dp(140) else WindowManager.LayoutParams.MATCH_PARENT
