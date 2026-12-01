@@ -17,9 +17,16 @@ android {
         applicationId 'com.incardrive.home'
         minSdk 30
         targetSdk 35
-        versionCode providers.gradleProperty('incarDriveVersionCode').getOrElse('41').toInteger()
-        versionName providers.gradleProperty('incarDriveVersionName').getOrElse('1.0.40')
+        versionCode providers.gradleProperty('incarDriveVersionCode').getOrElse('42').toInteger()
+        versionName providers.gradleProperty('incarDriveVersionName').getOrElse('1.0.41')
+        // The driver's own Google Maps key for the home map, kept out of git: .release-signing/maps-api-key.txt (or the
+        // incarDriveMapsKey property). Without it the home map stays OpenStreetMap.
+        def keyFile = rootProject.file('.release-signing/maps-api-key.txt')
+        def mapsKey = keyFile.exists() ? keyFile.text.trim() : providers.gradleProperty('incarDriveMapsKey').getOrElse('')
+        manifestPlaceholders = [mapsKey: mapsKey]
+        buildConfigField 'boolean', 'HAS_MAPS_KEY', mapsKey.isEmpty() ? 'false' : 'true'
     }
+    buildFeatures { buildConfig true }
 
     // Signed with the Radio Maroc & Coran key: same publisher for both apps.
     signingConfigs {
@@ -48,6 +55,8 @@ dependencies {
     implementation 'androidx.core:core-ktx:1.15.0'
     implementation 'androidx.lifecycle:lifecycle-viewmodel:2.8.7'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    // Google's map for the home card (Maps SDK for Android), with Google's traffic; needs the driver's own key.
+    implementation 'com.google.android.gms:play-services-maps:19.0.0'
     testImplementation 'junit:junit:4.13.2'
     // Real org.json for unit tests; Android's stub is empty on the JVM.
     testImplementation 'org.json:json:20231013'

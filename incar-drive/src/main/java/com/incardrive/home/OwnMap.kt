@@ -41,8 +41,22 @@ import kotlin.math.tan
  * opens the navigation app. Tiles are fetched one by one as the car moves and kept on the head unit, as
  * OpenStreetMap's tile usage policy asks (identified client, cache, no bulk download), with its attribution shown.
  */
+/** What the home card's map does, whichever draws it: OpenStreetMap's tiles here, or Google's map ([GoogleLayer]). */
+internal interface MapLayer {
+    val view: View
+    /** The map turns so that the road ahead points up; false keeps the north up. */
+    var headingUp: Boolean
+    var onPanned: ((Boolean) -> Unit)?
+    var onRotated: ((Float) -> Unit)?
+    var cameras: List<Camera>
+    var zones: List<List<Pair<Double, Double>>>
+    fun moveTo(lat: Double, lon: Double, heading: Float?, kmh: Int?)
+    fun zoomBy(step: Int)
+    fun recentre()
+}
+
 internal class OwnMap(private val home: HomeActivity, private val open: () -> Unit) {
-    private var tiles: TileView? = null
+    private var tiles: MapLayer? = null
     private var guide: LinearLayout? = null
     private lateinit var guideArrow: ImageView
     private lateinit var guideStep: TextView
@@ -59,21 +73,24 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
             }
             val trafficKey = prefs.getString(TRAFFIC_KEY, null)?.trim()?.takeIf { it.isNotEmpty() }
             val credit = label("", 9, if (night) 0xB3FFFFFF.toInt() else 0xB3000000.toInt(), 500)
+            val google = useGoogle(home)
             fun credits(note: String?) {
-                credit.text = listOfNotNull("© OpenStreetMap", "© TomTom".takeIf { trafficKey != null }, note).joinToString(" · ")
+                credit.text = if (google) "" else
+                    listOfNotNull("© OpenStreetMap", "© TomTom".takeIf { trafficKey != null }, note).joinToString(" · ")
+                credit.visibility = if (credit.text.isEmpty()) View.GONE else View.VISIBLE
             }
             credits(null)
-            val map = TileView(context, night, navColor, trafficKey) { refused ->
+            // Google's map with Google's traffic when chosen and possible; else OpenStreetMap's tiles.
+            val map: MapLayer = (if (google) GoogleLayer(context, night, navColor) { open() } else null) ?: TileView(context, night, navColor, trafficKey) { refused ->
                 credits(if (refused) "clé trafic refusée" else null)
-            }.also {
-                tiles = it
-                // The home screen is rebuilt now and then: the new map keeps the cameras found so far.
-                it.zones = shownZones
-                it.cameras = shownCameras
             }
-            map.contentDescription = "Carte autour de la voiture. Toucher pour ouvrir la navigation."
-            map.setOnClickListener { open() }
-            addView(map, FrameLayout.LayoutParams(-1, -1))
+            tiles = map
+            map.view.contentDescription = "Carte autour de la voiture. Toucher pour ouvrir la navigation."
+            if (map is TileView) map.setOnClickListener { open() }
+            // The home screen is rebuilt now and then: the new map keeps the cameras found so far.
+            map.zones = shownZones
+            map.cameras = shownCameras
+            addView(map.view, FrameLayout.LayoutParams(-1, -1))
             // Zoom, at the right edge.
             addView(column().apply {
                 fun zoom(sign: String, description: String, step: Int) = label(sign, 20, text, 700).apply {
@@ -216,7 +233,8 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
     /** The tiles, the cameras and the car. North is up; the car's arrow turns with its heading. */
     @SuppressLint("ViewConstructor")
     private class TileView(context: Context, private val night: Boolean, private val carColor: Int,
-        private val trafficKey: String?, private val trafficRefused: (Boolean) -> Unit) : View(context) {
+        private val trafficKey: String?, private val trafficRefused: (Boolean) -> Unit) : View(context), MapLayer {
+        override val view: View get() = this
         // Live traffic (TomTom's flow tiles, with the driver's own free key): kept three minutes in memory only.
         private val traffic = object : LruCache<String, Pair<Bitmap, Long>>(32) {}
         private val trafficLoading = HashSet<String>()
@@ -322,7 +340,7 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
         // A zoom chosen with + / − holds for a minute; then the zoom follows the speed again.
         private var manualZoomUntil = 0L
         /** The map turns so that the road ahead points up; false keeps the north up. */
-        var headingUp = true
+        override var headingUp = true
             set(value) { field = value; invalidate() }
         /** How far the map is turned now, in degrees, for the compass. */
         val turned get() = if (headingUp) shownBearing else 0f
@@ -330,8 +348,8 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
         private var panX = 0f
         private var panY = 0f
         private var pannedAt = 0L
-        var onPanned: ((Boolean) -> Unit)? = null
-        var onRotated: ((Float) -> Unit)? = null
+        override var onPanned: ((Boolean) -> Unit)? = null
+        override var onRotated: ((Float) -> Unit)? = null
         private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
         private var downX = 0f
         private var downY = 0f
@@ -339,10 +357,10 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
         private var lastY = 0f
         private var dragging = false
 
-        var cameras: List<Camera> = emptyList()
+        override var cameras: List<Camera> = emptyList()
             set(value) { field = value; invalidate() }
         /** The road 100 m before and after each camera, coloured red under it. */
-        var zones: List<List<Pair<Double, Double>>> = emptyList()
+        override var zones: List<List<Pair<Double, Double>>> = emptyList()
         private val zonePath = Path()
         private val zonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -358,7 +376,7 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
             }
         }
 
-        fun moveTo(lat: Double, lon: Double, heading: Float?, kmh: Int?) {
+        override fun moveTo(lat: Double, lon: Double, heading: Float?, kmh: Int?) {
             latitude = lat
             longitude = lon
             if (heading != null) bearing = heading
@@ -378,7 +396,7 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
         /** About 17.4 standing still, 16 at 55 km/h, 15 at 95 km/h, 14 at 130 km/h, in between in between. */
         private fun speedZoom(kmh: Float) = (17.4f - kmh * .026f).coerceIn(13.8f, 17.4f)
 
-        fun zoomBy(step: Int) {
+        override fun zoomBy(step: Int) {
             targetZoom = (kotlin.math.round(targetZoom) + step).coerceIn(12f, 18f)
             manualZoomUntil = System.currentTimeMillis() + 60_000
             panX = 0f
@@ -387,7 +405,7 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
         }
 
         /** Back on the car after a look around. */
-        fun recentre() {
+        override fun recentre() {
             panX = 0f
             panY = 0f
             onPanned?.invoke(false)
@@ -605,5 +623,13 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
         /** The driver's own TomTom key for the traffic layer, typed once in the settings; none = no traffic. */
         const val TRAFFIC_KEY = "traffic_key"
         const val HEADING_UP = "map_heading_up"
+        /** « google » or « osm »: the home card's map. Google's when its key was built in and nothing else was chosen. */
+        const val MAP_SOURCE = "map_source"
+
+        /** Google's map can be shown: a key built in and Google Play services on the head unit. */
+        fun googlePossible(context: Context) = BuildConfig.HAS_MAPS_KEY &&
+            runCatching { context.packageManager.getPackageInfo("com.google.android.gms", 0) }.isSuccess
+
+        fun useGoogle(home: HomeActivity) = googlePossible(home) && home.prefs.getString(MAP_SOURCE, "google") == "google"
     }
 }

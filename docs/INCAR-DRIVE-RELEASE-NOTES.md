@@ -1,8 +1,11 @@
-Incar Drive 1.0.40 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.41 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
 **Changements**
+- Carte de l’accueil : la carte Google (avec le trafic de Google en couleurs) peut remplacer OpenStreetMap, au choix dans Réglages › Navigation › Carte de l’accueil. Elle a besoin d’une clé Google propre au propriétaire, ajoutée à la construction ; sans clé, OpenStreetMap reste affichée comme avant.
+
+Comprend aussi la 1.0.40 :
 - Ligne du trajet sous la vue conduite : le point de départ est gardé même quand l’accueil se recharge (retour de Maps après Maison/Travail) ou qu’Android relance l’appli. Avant, la ligne repartait de zéro et le reste du trajet paraissait bien plus long.
 
 Comprend aussi la 1.0.39 :

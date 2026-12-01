@@ -30,6 +30,8 @@
     <uses-feature android:name="android.software.app_widgets" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <queries>
+        <!-- Google Play services, which draws Google's map on the home card. -->
+        <package android:name="com.google.android.gms" />
         <!-- Media apps (music, radio, podcasts), for the Cabine's « Applis » tab. -->
         <intent>
             <action android:name="android.media.browse.MediaBrowserService" />
@@ -73,6 +75,8 @@
     <application android:label="@string/app_name" android:icon="@mipmap/ic_incar_drive"
         android:allowBackup="false" android:supportsRtl="true" android:usesCleartextTraffic="false"
         android:theme="@style/IncarDriveTheme">
+        <!-- The driver's own key for Google's map on the home card, filled in at build time; empty without one. -->
+        <meta-data android:name="com.google.android.geo.API_KEY" android:value="${mapsKey}" />
         <activity android:name=".HomeActivity" android:exported="true"
             android:launchMode="singleTask" android:resizeableActivity="true" android:stateNotNeeded="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">

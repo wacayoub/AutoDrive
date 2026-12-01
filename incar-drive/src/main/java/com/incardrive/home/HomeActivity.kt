@@ -3891,6 +3891,21 @@ class HomeActivity : Activity() {
                 showSettings()
             }
         }
+        section("Carte")
+        val googleMap = OwnMap.useGoogle(this@HomeActivity)
+        setting("Carte de l’accueil", when {
+            !BuildConfig.HAS_MAPS_KEY -> "Google Maps : pas de clé dans cette version, OpenStreetMap affichée"
+            !OwnMap.googlePossible(this@HomeActivity) -> "Google Maps : services Google absents, OpenStreetMap affichée"
+            googleMap -> "Google Maps, avec le trafic de Google"
+            else -> "OpenStreetMap (gratuite, trafic TomTom si clé)"
+        }, if (googleMap) "Google" else "OSM") {
+            if (!OwnMap.googlePossible(this@HomeActivity)) {
+                Toast.makeText(this@HomeActivity, "La carte Google n’est pas disponible sur cette version.", Toast.LENGTH_LONG).show()
+            } else {
+                prefs.edit().putString(OwnMap.MAP_SOURCE, if (googleMap) "osm" else "google").apply()
+                recreate()
+            }
+        }
         section("Trafic")
         val hasTraffic = !prefs.getString(OwnMap.TRAFFIC_KEY, null).isNullOrBlank()
         setting("Trafic TomTom", if (TrafficAhead.refused) "Clé refusée par TomTom : vérifie-la"
