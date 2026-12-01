@@ -2667,9 +2667,10 @@ class HomeActivity : Activity() {
         setPadding(dp(12), dp(6), dp(10), dp(6))
         visibility = View.GONE
         addView(column().apply {
-            bannerTrip = label("", 16, text, 800).apply { maxLines = 1 }
+            // Like Google Maps' trip sheet: the time left large in the traffic colour, then « 12 km · 09:31 ».
+            bannerTrip = label("", 20, text, 700).apply { maxLines = 1; includeFontPadding = false }
             addView(bannerTrip)
-            bannerArrival = label("", 11, muted, 600).apply { maxLines = 1 }
+            bannerArrival = label("", 13, muted, 500).apply { maxLines = 1; includeFontPadding = false }
             addView(bannerArrival)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         addView(label("${navigation.app().label.removePrefix("Google ")}  ›", 12, studioBlue, 700))
@@ -2689,15 +2690,23 @@ class HomeActivity : Activity() {
         banner.visibility = if (nav == null) View.GONE else View.VISIBLE
         searchViews.forEach { it.visibility = if (nav == null) View.VISIBLE else View.GONE }
         if (nav == null) return
-        bannerTrip?.text = nav.summary()
-        bannerTrip?.setTextColor(nav.flow?.color ?: text)
-        bannerArrival?.text = nav.arrival?.let { "Arrivée $it" } ?: "Toucher pour revenir au guidage"
+        bannerTrip?.text = nav.remaining ?: nav.distance ?: "Guidage en cours"
+        bannerTrip?.setTextColor(googleTrafficColor(nav.flow))
+        bannerArrival?.text = listOfNotNull(nav.distance.takeIf { nav.remaining != null }, nav.arrival)
+            .joinToString(" · ").ifEmpty { "Toucher pour revenir au guidage" }
+    }
+
+    /** Google Maps' own greens, oranges and reds for the time left; its green when Maps gives no colour. */
+    private fun googleTrafficColor(flow: Flow?): Int = when (flow) {
+        Flow.JAM -> if (night) 0xFFF28B82.toInt() else 0xFFD93025.toInt()
+        Flow.SLOW -> if (night) 0xFFFDD663.toInt() else 0xFFE37400.toInt()
+        else -> if (night) 0xFF81C995.toInt() else 0xFF188038.toInt()
     }
 
     private fun withBanner(map: View) = FrameLayout(this).apply {
         searchViews = emptyList()
         addView(map, FrameLayout.LayoutParams(-1, -1))
-        addView(guideBanner(), FrameLayout.LayoutParams(-1, dp(46), Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
+        addView(guideBanner(), FrameLayout.LayoutParams(-1, dp(54), Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
     }
 
     private fun withSearch(map: View) = FrameLayout(this).apply {
@@ -2751,7 +2760,7 @@ class HomeActivity : Activity() {
         }
         addView(places, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(10), dp(50), 0, 0) })
         searchViews = listOf(search, places)
-        addView(guideBanner(), FrameLayout.LayoutParams(-1, dp(46), Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
+        addView(guideBanner(), FrameLayout.LayoutParams(-1, dp(54), Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
     }
 
     /** Android's own speech input for a destination; then the navigation app guides there. */

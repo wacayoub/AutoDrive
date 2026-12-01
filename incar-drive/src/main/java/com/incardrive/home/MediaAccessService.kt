@@ -349,8 +349,12 @@ internal object NavWatch {
         // Maps colours its time left green, orange or red with the traffic: that colour, when the notification carries it.
         val coloured = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT, Notification.EXTRA_BIG_TEXT)
             .mapNotNull { extras.getCharSequence(it) as? android.text.Spanned }
-            .flatMap { text -> text.getSpans(0, text.length, android.text.style.ForegroundColorSpan::class.java).toList() }
-            .firstNotNullOfOrNull { Traffic.ofColor(it.foregroundColor) }
+            .flatMap { text ->
+                // Maps may colour with a plain colour span or with a text appearance carrying the colour.
+                text.getSpans(0, text.length, android.text.style.ForegroundColorSpan::class.java).map { it.foregroundColor } +
+                    text.getSpans(0, text.length, android.text.style.TextAppearanceSpan::class.java).mapNotNull { it.textColor?.defaultColor }
+            }
+            .firstNotNullOfOrNull { Traffic.ofColor(it) }
         // Debug builds only: a test notification may name a colour (« [vert] », « [orange] », « [rouge] »).
         val named = if (!test) null else texts.firstNotNullOfOrNull { line ->
             when { "[vert]" in line -> Flow.FLUID; "[orange]" in line -> Flow.SLOW; "[rouge]" in line -> Flow.JAM; else -> null }

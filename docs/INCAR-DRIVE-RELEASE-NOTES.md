@@ -1,8 +1,11 @@
-Incar Drive 1.0.36 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.37 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
 **Changements**
+- Bandeau de guidage sur la carte, comme dans Google Maps : le temps restant en grand, en vert, orange ou rouge selon le trafic, et en dessous « 12 km · 09:31 » (distance et heure d’arrivée). La couleur de Maps est mieux lue dans sa notification ; sans couleur donnée, le vert de Maps.
+
+Comprend aussi la 1.0.36 :
 - Cabine : le lecteur radio garde la même taille quelle que soit la station. Un nom long (par ex. une station en arabe) tient sur une ligne, un peu plus petit si besoin, et ne déplace plus les touches ni les 6 dernières radios.
 
 Comprend aussi la 1.0.35 :
