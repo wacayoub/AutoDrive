@@ -1,8 +1,11 @@
-Incar Drive 1.0.35 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.36 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
 **Changements**
+- Cabine : le lecteur radio garde la même taille quelle que soit la station. Un nom long (par ex. une station en arabe) tient sur une ligne, un peu plus petit si besoin, et ne déplace plus les touches ni les 6 dernières radios.
+
+Comprend aussi la 1.0.35 :
 - Cabine : quand la radio joue, la carte média reprend le lecteur radio du style Classique (grand logo, nom de la station, LIVE et vu-mètre, émission en cours, touches rondes plus grandes avec un petit retour sous le doigt) et ajoute les 6 dernières radios en logos : un appui relance cette station, celle en cours est entourée. « Toutes › » ouvre toutes les stations.
 - Cabine : nouvel onglet « Radio » : Favoris, Nationales, SNRT, Régions, Musique et Coran, avec les logos 3 par 3 ; un appui lance la station sans ouvrir l’appli radio. La tuile « Radio & Coran » ouvre cet onglet.
 - Récents : un appui sur une pochette lance bien cette station-là, même quand la radio était arrêtée.

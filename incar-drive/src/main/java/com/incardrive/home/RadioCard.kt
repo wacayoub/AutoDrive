@@ -129,13 +129,21 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
                 addView(logo, LinearLayout.LayoutParams(dp(78), dp(78)))
                 addView(column().apply {
                     addView(caps("Radio Maroc", green))
+                    // Fixed heights: a long or short station name never moves the keys or the recent radios. The name
+                    // keeps one line and shrinks a little before it is cut.
                     name = label("", 19, text, 700, condensed = true).apply {
-                        maxLines = 2
+                        maxLines = 1
                         ellipsize = android.text.TextUtils.TruncateAt.END
+                        gravity = Gravity.CENTER_VERTICAL
+                        setAutoSizeTextTypeUniformWithConfiguration(14, 19, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
                     }
-                    genre = label("", 12, muted, 500).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
-                    addView(name, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
-                    addView(genre, LinearLayout.LayoutParams(-1, -2))
+                    genre = label("", 12, muted, 500).apply {
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    addView(name, LinearLayout.LayoutParams(-1, dp(26)).apply { topMargin = dp(2) })
+                    addView(genre, LinearLayout.LayoutParams(-1, dp(16)))
                     addView(row().apply {
                         gravity = Gravity.CENTER_VERTICAL
                         live = liveBadge()
@@ -281,7 +289,7 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
         val detail = if (programmeIsTitle) null else state.subtitle
         name.text = station ?: state.title ?: "Radio Maroc & Coran"
         genre.text = detail.orEmpty()
-        genre.visibility = if (detail.isNullOrBlank()) View.GONE else View.VISIBLE
+        genre.visibility = if (detail.isNullOrBlank()) View.INVISIBLE else View.VISIBLE
         // The programme guide like in the radio: what airs now and its hours; the station otherwise.
         val hours = state.programmeHours?.let(::clock)
         stripLabel.text = hours ?: if (programme != null) "EN DIRECT" else "RADIO"
