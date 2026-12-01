@@ -17,6 +17,7 @@ import java.util.Locale
 class MediaAccessService : NotificationListenerService() {
 
     private val bubble by lazy { NavBubble(this) }
+    private val dock by lazy { DockOverlay(this) }
 
     // The screen going off and on: the head unit asleep with the contact off, then the car starting again.
     private val screen = object : android.content.BroadcastReceiver() {
@@ -47,8 +48,12 @@ class MediaAccessService : NotificationListenerService() {
             })
             watchingScreen = true
         }
-        HomeVisibility.changed = { bubble.render(NavWatch.nav.value, NavWatch.source) }
+        HomeVisibility.changed = {
+            bubble.render(NavWatch.nav.value, NavWatch.source)
+            dock.render()
+        }
         refresh(current())
+        dock.render()
     }
 
     override fun onDestroy() {
@@ -61,6 +66,7 @@ class MediaAccessService : NotificationListenerService() {
         CallWatch.clear()
         NavWatch.clear()
         bubble.hide()
+        dock.hide()
         HomeVisibility.changed = null
     }
 

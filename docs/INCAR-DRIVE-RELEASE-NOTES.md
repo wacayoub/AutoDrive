@@ -1,8 +1,11 @@
-Incar Drive 1.0.41 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.42 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
 **Changements**
+- Barre du bas partout : l’accueil, les applis de la barre, le lecteur (lecture/pause, suivant) et l’heure restent en bas de l’écran quand une autre appli est ouverte (Maps, YouTube…). Elle s’efface sur l’accueil, qui a sa propre barre. Réglages › Navigation › Barre du bas partout pour l’arrêter.
+
+Comprend aussi la 1.0.41 :
 - Carte de l’accueil : la carte Google (avec le trafic de Google en couleurs) peut remplacer OpenStreetMap, au choix dans Réglages › Navigation › Carte de l’accueil. Elle a besoin d’une clé Google propre au propriétaire, ajoutée à la construction ; sans clé, OpenStreetMap reste affichée comme avant.
 
 Comprend aussi la 1.0.40 :

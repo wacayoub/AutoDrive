@@ -3891,6 +3891,17 @@ class HomeActivity : Activity() {
                 showSettings()
             }
         }
+        val dockOn = prefs.getBoolean(DockOverlay.ENABLED, true) && Settings.canDrawOverlays(this@HomeActivity)
+        setting("Barre du bas partout", "Accueil, tes applis, le lecteur et l’heure restent en bas de l’écran dans les autres applis",
+            if (dockOn) "ON" else "OFF") {
+            if (!Settings.canDrawOverlays(this@HomeActivity)) {
+                prefs.edit().putBoolean(DockOverlay.ENABLED, true).apply()
+                startSafely(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
+            } else {
+                prefs.edit().putBoolean(DockOverlay.ENABLED, !dockOn).apply()
+                showSettings()
+            }
+        }
         section("Carte")
         val googleMap = OwnMap.useGoogle(this@HomeActivity)
         setting("Carte de l’accueil", when {
