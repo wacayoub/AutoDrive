@@ -229,13 +229,13 @@ class TrafficAheadTest {
 
     @Test
     fun crawlingBehindABusIsAJamEvenWhenTomTomSaysSlow() {
-        // TomTom: 55 against 100 free under the car (orange); the car itself does 6 km/h for over a minute.
-        answer = { 200 to json(55, 100) }
+        // TomTom: 45 against 100 free under the car (orange); the car itself does 6 km/h for over a minute.
+        answer = { 200 to json(45, 100) }
         drive(ahead = null)
-        assertEquals("Ralenti · 55 km/h", TrafficAhead.label(TrafficAhead.shown))
+        assertEquals("Ralenti · 45 km/h", TrafficAhead.label(TrafficAhead.shown))
         crawl(30, 6)
         // Half a minute: not yet.
-        assertEquals("Ralenti · 55 km/h", TrafficAhead.label(TrafficAhead.shown))
+        assertEquals("Ralenti · 45 km/h", TrafficAhead.label(TrafficAhead.shown))
         crawl(35, 6)
         assertEquals("Bouchon · 6 km/h", TrafficAhead.label(TrafficAhead.shown))
         // Moving freely again: within the minute and a half, back to TomTom's.
@@ -245,8 +245,16 @@ class TrafficAheadTest {
 
     @Test
     fun withoutAKeyTheRoadLimitIsTheFreeSpeed() {
-        crawl(70, 50, limit = 100)
-        assertEquals("Ralenti · 50 km/h", TrafficAhead.label(TrafficAhead.shown))
+        crawl(70, 40, limit = 100)
+        assertEquals("Ralenti · 40 km/h", TrafficAhead.label(TrafficAhead.shown))
+    }
+
+    @Test
+    fun townTrafficIsNotASlowdown() {
+        // 44 km/h on a 60 road, from TomTom or from the car: green, no « Ralenti ».
+        assertEquals(Flow.FLUID, TrafficAhead.parse("""{"flowSegmentData":{"currentSpeed":44,"freeFlowSpeed":60}}""")?.flow)
+        crawl(70, 44, limit = 80)
+        assertNull(TrafficAhead.shown)
     }
 
     @Test
@@ -274,7 +282,7 @@ class TrafficAheadTest {
         // Free near the car, slow from 1 km, jammed from 2 km, nothing known at 3 km.
         answer = { point ->
             when (points.firstOrNull { it.first == point }?.second) {
-                1000 -> 200 to json(35, 60)
+                1000 -> 200 to json(25, 60)
                 2000 -> 200 to json(10, 60)
                 3000 -> 400 to null
                 else -> 200 to json(95, 100)

@@ -111,8 +111,8 @@ internal object TrafficAhead {
             val average = samples.sumOf { it.second } / samples.size
             val ratio = average.toDouble() / free
             when {
-                ratio < .4 -> Reading(Flow.JAM, average, free)
-                ratio < .75 -> Reading(Flow.SLOW, average, free)
+                ratio < .3 -> Reading(Flow.JAM, average, free)
+                ratio < .5 -> Reading(Flow.SLOW, average, free)
                 else -> null
             }
         }
@@ -201,7 +201,10 @@ internal object TrafficAhead {
         }
     }
 
-    /** Red when closed or under 40 % of the free speed, orange under 75 %, else green. */
+    /**
+     * Red when closed or under 35 % of the free speed, orange under 55 %, else green: 44 km/h on a 60 road is town
+     * traffic, not a slowdown.
+     */
     fun parse(json: String): Reading? {
         val data = JSONObject(json).optJSONObject("flowSegmentData") ?: return null
         val current = data.optDouble("currentSpeed").takeIf { !it.isNaN() }
@@ -210,8 +213,8 @@ internal object TrafficAhead {
         if (current == null || free == null) return null
         val ratio = current / free
         val flow = when {
-            ratio < .4 -> Flow.JAM
-            ratio < .75 -> Flow.SLOW
+            ratio < .35 -> Flow.JAM
+            ratio < .55 -> Flow.SLOW
             else -> Flow.FLUID
         }
         return Reading(flow, current.toInt(), free.toInt())

@@ -1,8 +1,11 @@
-Incar Drive 1.0.38 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.39 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
 **Changements**
+- Trafic TomTom moins sensible : la route ne passe plus à l’orange (« Ralenti ») pour une circulation normale en ville, par ex. 44 km/h sur une route à 60. Orange seulement sous environ la moitié de la vitesse normale, rouge sous environ un tiers.
+
+Comprend aussi la 1.0.38 :
 - Bandeau de guidage : la couleur du temps restant est maintenant lue là où Google Maps la dessine, pour suivre Maps (vert, orange, rouge). Si Maps ne donne pas de couleur, le temps reste en noir au lieu d’un vert qui pouvait tromper.
 
 Comprend aussi la 1.0.37 :
