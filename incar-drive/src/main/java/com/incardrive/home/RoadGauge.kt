@@ -71,14 +71,13 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         // The whole route, from where the guidance started (A) to the destination (B): the longest distance left
         // seen is the route's length, and the bar under the road fills as that distance shrinks.
         val left = Maneuver.meters(nav?.distance)
-        if (nav == null) { routeMeters = 0; routeLeft = null; stretches.clear() } else if (left != null) {
+        if (nav == null) {
+            // The guidance this view was showing has ended (a view just built starts with nothing to end).
+            if (routeLeft != null) TripRoute.end(context)
+            routeLeft = null
+        } else if (left != null) {
             routeLeft = left
-            // A much longer distance than before is a new destination: start again from A.
-            if (left > routeMeters) { routeMeters = left; stretches.clear() }
-            // Each change of Google Maps' traffic colour starts a new stretch of the bar where the car is now, so
-            // the part already driven keeps the colours Maps gave along the way.
-            val at = 1f - left / routeMeters.toFloat()
-            if (stretches.isEmpty() || stretches.last().second != nav.flow) stretches += at to nav.flow
+            TripRoute.seen(context, left, nav.flow)
         }
         val text = nav?.let { it.step ?: it.remaining }
         // A new value from the navigation app sets the distance again; the same text repeated lets the countdown
@@ -424,8 +423,8 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
 
     /** The turn is drawn on the road only once it is close; before that the road stays straight. */
     // Where along the route (0 at A, 1 at B) each traffic colour of Google Maps began; null = no colour given.
-    private val stretches = ArrayList<Pair<Float, Flow?>>()
-    private var routeMeters = 0
+    private val stretches get() = TripRoute.stretches
+    private val routeMeters get() = TripRoute.meters
     private var routeLeft: Int? = null
     private val close get() = (liveMeters ?: 0) <= NEAR_M
     private val cameraFirst get() = cameraMeters != null && (maneuver == null || cameraMeters!! < (liveMeters ?: Int.MAX_VALUE))
@@ -2104,5 +2103,52 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         val LANES = floatArrayOf(-1f / 3f, 1f / 3f)
         val SIDES = floatArrayOf(-1f, 1f)
         val DISTANCE_MARKS = listOf(1000 to "1 km", 2000 to "2 km", 3000 to "3 km")
+    }
+}
+
+/**
+ * The trip from A (where the guidance started) to B, kept outside the view and in the preferences: the home screen
+ * rebuilt on the way back from Maps, or the app restarted by Android, carries on the same line instead of starting
+ * it again where the car is. The longest distance left seen is the route's length.
+ */
+internal object TripRoute {
+    private const val PREFS = "trip_route"
+    /** Without news of the guidance for this long, the next one is a new trip. */
+    private const val FORGET_MS = 20 * 60_000L
+    /** A distance left this much longer than the route: a new destination. */
+    private const val LONGER_M = 300
+
+    var meters = 0
+        private set
+    /** Where along the route (0 at A, 1 at B) each traffic colour of Google Maps began; null = no colour given. */
+    val stretches = ArrayList<Pair<Float, Flow?>>()
+    private var lastSeen = 0L
+    private var restored = false
+
+    fun seen(context: Context, left: Int, flow: Flow?, now: Long = System.currentTimeMillis()) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!restored) {
+            restored = true
+            meters = prefs.getInt("meters", 0)
+            lastSeen = prefs.getLong("seen", 0L)
+        }
+        val fresh = now - lastSeen < FORGET_MS
+        if (!fresh || left > meters + LONGER_M) { meters = left; stretches.clear() }
+        else if (left > meters) meters = left
+        lastSeen = now
+        // Each change of Google Maps' traffic colour starts a new stretch of the bar where the car is now, so
+        // the part already driven keeps the colours Maps gave along the way.
+        val at = if (meters > 0) 1f - left / meters.toFloat() else 0f
+        if (stretches.isEmpty() || stretches.last().second != flow) stretches += at to flow
+        prefs.edit().putInt("meters", meters).putLong("seen", now).apply()
+    }
+
+    /** The guidance stopped: the next one starts a new line from A. */
+    fun end(context: Context) {
+        restored = true
+        meters = 0
+        lastSeen = 0L
+        stretches.clear()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
     }
 }
