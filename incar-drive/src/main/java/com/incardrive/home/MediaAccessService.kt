@@ -333,6 +333,35 @@ internal object NavWatch {
         alertState.value = null
     }
 
+    /**
+     * The traffic colour of the time left as Maps draws it in its own notification layout: the layout is built with
+     * the documented [android.widget.RemoteViews.apply], the way the status bar builds it, and the text showing the
+     * time left gives its colour. Null when there is no such layout or it is not coloured.
+     */
+    private fun drawnColour(notification: Notification, context: android.content.Context): Flow? {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return null
+        val layouts = listOfNotNull(notification.bigContentView, notification.contentView, notification.headsUpContentView)
+        for (layout in layouts) {
+            val root = runCatching { layout.apply(context, android.widget.FrameLayout(context)) }.getOrNull() ?: continue
+            colourOfTime(root)?.let { return it }
+        }
+        return null
+    }
+
+    private fun colourOfTime(view: android.view.View): Flow? {
+        if (view is android.widget.TextView) {
+            val text = view.text ?: return null
+            if (!duration.containsMatchIn(text)) return null
+            (text as? android.text.Spanned)?.let { spanned ->
+                spanned.getSpans(0, spanned.length, android.text.style.ForegroundColorSpan::class.java)
+                    .firstNotNullOfOrNull { Traffic.ofColor(it.foregroundColor) }?.let { return it }
+            }
+            return Traffic.ofColor(view.currentTextColor)
+        }
+        if (view is android.view.ViewGroup) for (i in 0 until view.childCount) colourOfTime(view.getChildAt(i))?.let { return it }
+        return null
+    }
+
     private fun read(sbn: StatusBarNotification, context: android.content.Context?): NavInfo? {
         // Debug builds also take « adb shell cmd notification post nav-test… », to try the bubble without Maps.
         val test = sbn.packageName == "com.android.shell" && sbn.tag?.startsWith("nav-test") == true &&
@@ -355,6 +384,8 @@ internal object NavWatch {
                     text.getSpans(0, text.length, android.text.style.TextAppearanceSpan::class.java).mapNotNull { it.textColor?.defaultColor }
             }
             .firstNotNullOfOrNull { Traffic.ofColor(it) }
+            // Maps draws its own notification layout: the time left is coloured there, not in the text extras.
+            ?: context?.let { drawnColour(notification, it) }
         // Debug builds only: a test notification may name a colour (« [vert] », « [orange] », « [rouge] »).
         val named = if (!test) null else texts.firstNotNullOfOrNull { line ->
             when { "[vert]" in line -> Flow.FLUID; "[orange]" in line -> Flow.SLOW; "[rouge]" in line -> Flow.JAM; else -> null }

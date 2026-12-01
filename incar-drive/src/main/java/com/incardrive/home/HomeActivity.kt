@@ -2696,11 +2696,12 @@ class HomeActivity : Activity() {
             .joinToString(" · ").ifEmpty { "Toucher pour revenir au guidage" }
     }
 
-    /** Google Maps' own greens, oranges and reds for the time left; its green when Maps gives no colour. */
+    /** Google Maps' own greens, oranges and reds for the time left; plain text when Maps gives no colour (no guess). */
     private fun googleTrafficColor(flow: Flow?): Int = when (flow) {
-        Flow.JAM -> if (night) 0xFFF28B82.toInt() else 0xFFD93025.toInt()
+        Flow.JAM -> if (night) 0xFFF28B82.toInt() else 0xFFC5221F.toInt()
         Flow.SLOW -> if (night) 0xFFFDD663.toInt() else 0xFFE37400.toInt()
-        else -> if (night) 0xFF81C995.toInt() else 0xFF188038.toInt()
+        Flow.FLUID -> if (night) 0xFF81C995.toInt() else 0xFF188038.toInt()
+        null -> text
     }
 
     private fun withBanner(map: View) = FrameLayout(this).apply {
