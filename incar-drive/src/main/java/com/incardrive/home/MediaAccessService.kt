@@ -294,6 +294,54 @@ internal object NavWatch {
         private set
     private val navigationApps = setOf("com.google.android.apps.maps", "com.waze")
 
+    /**
+     * What the last guidance notification held, for Réglages › Diagnostic du guidage: its texts and every colour found
+     * in them and in its drawn layout. Kept in memory only, shown only on the head unit.
+     */
+    @Volatile var lastDump: String = ""
+        private set
+
+    private fun colours(text: CharSequence?): String {
+        val spanned = text as? android.text.Spanned ?: return ""
+        val spans = spanned.getSpans(0, spanned.length, Any::class.java).map { span ->
+            val colour = when (span) {
+                is android.text.style.ForegroundColorSpan -> span.foregroundColor
+                is android.text.style.TextAppearanceSpan -> span.textColor?.defaultColor
+                else -> null
+            }
+            val part = spanned.subSequence(spanned.getSpanStart(span), spanned.getSpanEnd(span))
+            span.javaClass.simpleName + (colour?.let { " #%08X".format(it) } ?: "") + " « $part »"
+        }
+        return if (spans.isEmpty()) "" else spans.joinToString(" ; ", " [", "]")
+    }
+
+    private fun dump(sbn: StatusBarNotification, context: android.content.Context?, found: Flow?): String {
+        val notification = sbn.notification
+        val extras = notification.extras
+        val lines = mutableListOf("${sbn.packageName} · catégorie ${notification.category} · couleur #%08X · colorisé %s"
+            .format(notification.color, extras.getBoolean(Notification.EXTRA_COLORIZED)),
+            "style ${extras.getString(Notification.EXTRA_TEMPLATE)?.substringAfterLast('$')}",
+            "couleur lue : ${found ?: "aucune"}")
+        for (key in extras.keySet().sorted()) {
+            val value = extras.get(key) as? CharSequence ?: continue
+            lines += "$key = $value${colours(value)}"
+        }
+        val layouts = listOf("big" to notification.bigContentView, "content" to notification.contentView,
+            "headsUp" to notification.headsUpContentView)
+        for ((name, layout) in layouts) {
+            if (layout == null) continue
+            val root = context?.let { runCatching { layout.apply(it, android.widget.FrameLayout(it)) }.getOrElse { error ->
+                lines += "$name : échec ${error.javaClass.simpleName}"; null } } ?: continue
+            fun walk(view: android.view.View) {
+                if (view is android.widget.TextView && !view.text.isNullOrBlank())
+                    lines += "$name « ${view.text} » #%08X${colours(view.text)}".format(view.currentTextColor)
+                if (view is android.view.ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
+            }
+            walk(root)
+        }
+        return lines.joinToString("\n")
+    }
+
     /** An update of the guidance already being followed: true when [sbn] was one and has been taken. */
     fun post(sbn: StatusBarNotification, context: android.content.Context): Boolean {
         if (state.value == null || sbn.packageName != source) return false
@@ -398,6 +446,8 @@ internal object NavWatch {
         val named = if (!test) null else texts.firstNotNullOfOrNull { line ->
             when { "[vert]" in line -> Flow.FLUID; "[orange]" in line -> Flow.SLOW; "[rouge]" in line -> Flow.JAM; else -> null }
         }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
+            lastDump = runCatching { dump(sbn, context, coloured ?: named) }.getOrElse { "Lecture impossible : $it" }
         return parse(texts)?.let {
             val shape = ArrowShape.shape(arrow)
             it.copy(arrow = arrow, flow = coloured ?: named, turn = shape?.first, slight = shape?.second == true)

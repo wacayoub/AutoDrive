@@ -3885,6 +3885,15 @@ class HomeActivity : Activity() {
                 showSettings()
             }
         }
+        setting("Diagnostic du guidage", "Ce que la notification de Maps donne à Incar Drive (textes et couleurs), à photographier pendant un trajet", "Voir") {
+            val dump = NavWatch.lastDump.ifEmpty { "Aucune notification de guidage lue pour l’instant. Lance un trajet dans Maps, puis reviens ici." }
+            AlertDialog.Builder(this@HomeActivity)
+                .setTitle("Diagnostic du guidage")
+                .setMessage(dump)
+                .setPositiveButton("Fermer", null)
+                .show()
+                .findViewById<TextView>(android.R.id.message)?.apply { textSize = 11f; setTextIsSelectable(true) }
+        }
         section("Carte")
         val googleMap = OwnMap.useGoogle(this@HomeActivity)
         setting("Carte de l’accueil", when {
