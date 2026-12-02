@@ -1,8 +1,11 @@
-Incar Drive 1.0.47 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.48 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
 **Changements**
+- Mises à jour : la recherche d’une nouvelle version ne bloque plus sur « Réponse de mise à jour trop volumineuse ».
+
+Comprend aussi la 1.0.47 :
 - Style Cabine : la vitesse quitte le haut de l’écran et s’affiche en grand dans la carte de la route, en haut à droite (en rouge au-dessus de la limite).
 
 Comprend aussi la 1.0.46 :
