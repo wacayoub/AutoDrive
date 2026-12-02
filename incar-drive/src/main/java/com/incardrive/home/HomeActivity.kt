@@ -887,13 +887,7 @@ class HomeActivity : Activity() {
      */
     private fun studioTopBar() = row().apply {
         greeting = caps("", muted).apply { setOnClickListener { askDriver() } }
-        if (cabin) {
-            // Cabine: the speed alone in the upper left corner, like the reference cabin; the greeting steps aside.
-            topSpeed = label("—", 17, text, 800)
-            addView(topSpeed, wrap().apply { marginStart = dp(8) })
-            addView(label("km/h", 10, muted, 600), wrap().apply { marginStart = dp(4); topMargin = dp(3) })
-            greeting.visibility = View.GONE
-        }
+        // Cabine: the speed is in the road card, large in its upper right corner, not up here.
         addView(greeting, wrap().apply { marginStart = dp(6) })
         addView(islandHolder(), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(8); marginEnd = dp(8) })
         addView(homeBadgeView().apply { textSize = 11f }, LinearLayout.LayoutParams(-2, dp(26)).apply { marginEnd = dp(10) })

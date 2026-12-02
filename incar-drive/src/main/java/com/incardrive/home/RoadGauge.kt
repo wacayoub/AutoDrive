@@ -724,8 +724,9 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         valueEdge.strokeWidth = size * .09f
         valueEdge.color = if (dark || over) 0x8C0B1018.toInt() else 0x99FFFFFF.toInt()
         if (!flat) canvas.drawText(figure, speedX, baseline, valueEdge)
-        // Cabine: the speed lives in the top bar, as in the reference cabin; the card is the road alone.
-        if (!(vehicle && flat)) canvas.drawText(figure, speedX, baseline, valuePaint)
+        // Cabine: the speed in a dark tile in the card's upper right corner, large enough to read at a glance.
+        if (vehicle && flat) drawCornerSpeed(canvas, figure, w, over)
+        else canvas.drawText(figure, speedX, baseline, valuePaint)
         if (flat && vehicle && !guiding) drawStopped(canvas, baseline)
         if (flat) { if (guiding) drawPill(canvas, turn, arriving) } else if (!guiding) {
             unitPaint.textSize = 10 * density
@@ -1745,6 +1746,33 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.color = 0xFFE5262E.toInt()
         canvas.drawText("${(metres / 10) * 10} m", x + 10 * density, y + 3 * density, textPaint)
+    }
+
+    /** Cabine: the speed, white (red above the limit) on a dark tile in the upper right corner, « km/h » under it. */
+    private fun drawCornerSpeed(canvas: Canvas, figure: String, w: Float, over: Boolean) {
+        val right = w - 8 * density
+        val top = 8 * density
+        val wide = 70 * density
+        rect.set(right - wide, top, right, top + 52 * density)
+        arrowPaint.shader = null
+        arrowPaint.color = 0xE60B1018.toInt()
+        canvas.drawRoundRect(rect, 12 * density, 12 * density, arrowPaint)
+        if (over) {
+            linePaint.color = alert
+            linePaint.strokeWidth = 1.6f * density
+            canvas.drawRoundRect(rect, 12 * density, 12 * density, linePaint)
+        }
+        val cx = right - wide / 2
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.typeface = Fonts.get(800)
+        textPaint.textSize = 30 * density
+        textPaint.color = if (over) alert else Color.WHITE
+        canvas.drawText(figure, cx, top + 32 * density, textPaint)
+        textPaint.typeface = Fonts.get(600)
+        textPaint.textSize = 10 * density
+        textPaint.color = 0xCCFFFFFF.toInt()
+        canvas.drawText("km/h", cx, top + 46 * density, textPaint)
+        textPaint.textAlign = Paint.Align.LEFT
     }
 
     /** Cabine: « À l'arrêt » under the speed once stopped a few seconds, with the minutes after the first. */
