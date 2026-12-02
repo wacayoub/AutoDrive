@@ -148,6 +148,12 @@ if __name__ == "__main__":
             github.setup(args.signing_keystore)
         if args.apk:
             notes = Path(args.notes_file).read_text(encoding="utf-8") if args.notes_file else None
+            # Only this version's changes: the apps read the releases list, which must stay small.
+            marker = chr(10) + "Comprend aussi"
+            if notes and marker in notes:
+                notes = notes.split(marker, 1)[0].rstrip() + chr(10)
+            if notes and len(notes) > 6000:
+                raise SystemExit("Release notes too long for the in-app updater (max 6000 characters)")
             github.publish(args.apk, args.output, args.commit, args.aapt, notes, args.radio_maroc, args.incar_drive)
     except Exception as error:
         print(f"GitHub operation failed: {type(error).__name__}: {error}", file=sys.stderr)

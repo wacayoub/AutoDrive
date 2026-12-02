@@ -65,7 +65,7 @@ internal class GitHubUpdates(private val context: Context) : UpdateSource {
         var newestVersion = -1L
         var newestUrl: String? = null
         for (page in 1..4) {
-            val releases = JSONArray(read("${UpdatePolicy.RELEASES_API}?per_page=$pageSize&page=$page", 1024 * 1024))
+            val releases = JSONArray(read("${UpdatePolicy.RELEASES_API}?per_page=$pageSize&page=$page", 4 * 1024 * 1024))
             for (index in 0 until releases.length()) {
                 val release = releases.getJSONObject(index)
                 val tag = release.optString("tag_name")
