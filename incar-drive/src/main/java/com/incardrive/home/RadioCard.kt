@@ -25,6 +25,8 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
     var cover: (RecentMedia.Item) -> android.graphics.Bitmap? = { null }
     var playRecent: (RecentMedia.Item) -> Unit = {}
     var browse: () -> Unit = {}
+    /** Cabine: back to its tabs (Accueil, Radio, Lecteur, Applis) while the radio keeps playing; null elsewhere. */
+    var tabs: (() -> Unit)? = null
     private var recentGrid: LinearLayout? = null
     private var onAir: String? = null
     private lateinit var logo: ImageView
@@ -85,8 +87,19 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
                     setPadding(dp(8), 0, dp(8), 0)
                     background = GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(home.tint(home.text, 0x14)) }
                 }, LinearLayout.LayoutParams(-2, dp(24)))
-                strip = label("", 14, text, 500)
+                strip = label("", 14, text, 500).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
                 addView(strip, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
+                tabs?.let { back ->
+                    addView(ImageButton(context).apply {
+                        setImageResource(R.drawable.ic_home_apps)
+                        imageTintList = ColorStateList.valueOf(text)
+                        background = pressable(null, 8)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        setPadding(dp(5), dp(5), dp(5), dp(5))
+                        contentDescription = "Onglets"
+                        setOnClickListener { touch(this); back() }
+                    }, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginStart = dp(4) })
+                }
             }, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(10) })
             addView(row().apply {
                 gravity = Gravity.CENTER

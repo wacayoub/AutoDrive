@@ -200,6 +200,12 @@ class HomeActivity : Activity() {
     private var islandCamera: String? = null
     private var islandTurn: String? = null
     private var islandPrayer: String? = null
+    /** After two hours at the wheel, a break suggested in the island for a few minutes (a tap finds a rest stop). */
+    private var islandFatigue: String? = null
+    private var fatigueUntil = 0L
+    /** At the start, the unfinished trip to take up again. */
+    private var islandResume: String? = null
+    private val fatigue = FatigueWatch()
     private var islandShown: String? = null
     // An accident, a slowdown, works… as Google Maps or Waze word it in their notification.
     private var islandAlert: RoadAlert? = null
@@ -266,6 +272,8 @@ class HomeActivity : Activity() {
             ownMap.position(fix.latitude, fix.longitude, fix.bearing.takeIf { fix.hasBearing() && (kmh ?: 0) >= 5 }, kmh)
             followRoad(fix, kmh)
             trip.accept(System.currentTimeMillis(), fix.latitude, fix.longitude, fix.accuracy.takeIf { fix.hasAccuracy() }, kmh)
+            watchFatigue(kmh)
+            followRoute(fix.latitude, fix.longitude)
             if (System.currentTimeMillis() - lastTripSave > 30_000) saveTrip()
         }
         quick = QuickSettings(this)
@@ -431,6 +439,7 @@ class HomeActivity : Activity() {
         media.start()
         // When the car (and the head unit) starts: play the last app again, without a tap.
         mediaResume.onDriveStart()
+        offerTripAgain()
         TrafficAhead.changed = { renderFlow() }
         if (gps.permitted()) gps.start()
         // Cameras and limits go on while Maps or another app is in front.
@@ -755,6 +764,8 @@ class HomeActivity : Activity() {
             islandOver != null -> islandOver to 0xFFE5262E.toInt()
             islandCamera != null -> islandCamera to 0xFFE5262E.toInt()
             islandAlert != null -> islandAlert!!.text to (if (islandAlert!!.serious) 0xFFE5262E.toInt() else 0xFFFF9F1A.toInt())
+            islandFatigue != null -> islandFatigue to 0xFFFF9F1A.toInt()
+            islandResume != null -> islandResume to navColor
             islandTurn != null -> islandTurn to navColor
             islandPrayer != null -> islandPrayer to prayerColor
             else -> null to 0
@@ -864,8 +875,86 @@ class HomeActivity : Activity() {
             islandText = label("", 13, Color.WHITE, 700).apply { maxLines = 2 }
             addView(islandText, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
             visibility = View.GONE
+            // The break and the prayer each lead somewhere: a rest stop, the nearest mosque.
+            setOnClickListener {
+                if (islandShown != null && islandShown == islandResume) {
+                    islandResume = null
+                    renderIsland()
+                    if (!navigation.resumeTrip()) navMissing()
+                    return@setOnClickListener
+                }
+                val query = when (islandShown) {
+                    null -> null
+                    islandFatigue -> "aire de repos"
+                    islandPrayer -> QuickSearch.MOSQUE.query
+                    else -> null
+                } ?: return@setOnClickListener
+                if (!navigation.search(query)) navMissing()
+            }
         }
         addView(island, wrap())
+    }
+
+    /**
+     * The car starts again with a trip left unfinished (guided within the last 3 hours, started from Incar Drive, not
+     * arrived): « Reprendre : Maison › » in the island for 3 minutes, once per start; a tap starts the guidance again.
+     */
+    private fun offerTripAgain() {
+        val key = mediaResume.bootKey()
+        if (prefs.getString(TRIP_OFFERED, null) == key) return
+        val now = System.currentTimeMillis()
+        val bootAt = now - android.os.SystemClock.elapsedRealtime()
+        val guidedAt = prefs.getLong(TRIP_GUIDED_AT, 0L)
+        val target = navigation.lastTrip() ?: return
+        if (NavWatch.nav.value != null || guidedAt == 0L || guidedAt > bootAt || now - guidedAt > 3 * 3_600_000L) return
+        prefs.edit().putString(TRIP_OFFERED, key).apply()
+        islandResume = "Reprendre : $target ›"
+        renderIsland()
+        handler.postDelayed({ if (islandResume != null) { islandResume = null; renderIsland() } }, 3 * 60_000L)
+    }
+
+    private var routeAt = 0L
+    private var routeAsking = false
+    private var routeShown = false
+
+    /**
+     * While Maps or Waze guides to a destination picked here, TomTom's route to it in its traffic colours on the
+     * home map (with the driver's TomTom key), asked again every three minutes. Nothing without the key.
+     */
+    private fun followRoute(latitude: Double, longitude: Double) {
+        val key = prefs.getString(OwnMap.TRAFFIC_KEY, null)?.trim()?.takeIf { it.isNotEmpty() }
+        val target = navigation.lastTripTarget()
+        if (key == null || target == null || NavWatch.nav.value == null) {
+            if (routeShown) { ownMap.route(emptyList()); routeShown = false }
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (routeAsking || now - routeAt < 3 * 60_000L) return
+        routeAsking = true
+        routeAt = now
+        Thread {
+            val pieces = runCatching { TomTomRoute.fetch(key, latitude to longitude, target) }.getOrNull()
+            runOnUiThread {
+                routeAsking = false
+                if (pieces != null && NavWatch.nav.value != null) { ownMap.route(pieces); routeShown = true }
+            }
+        }.start()
+    }
+
+    /** Two hours driving without a 15-minute stop: an orange « pause » in the island and one beep, every half hour. */
+    private fun watchFatigue(kmh: Int?) {
+        val now = System.currentTimeMillis()
+        if (fatigue.check(now, kmh)) {
+            val hours = fatigue.drivingMs(now) / 3_600_000L
+            val minutes = (fatigue.drivingMs(now) / 60_000L) % 60
+            islandFatigue = "$hours h ${minutes.toString().padStart(2, '0')} de route · une pause ?"
+            fatigueUntil = now + 3 * 60_000L
+            RoadWatch.beep(300)
+            renderIsland()
+        } else if (islandFatigue != null && now > fatigueUntil) {
+            islandFatigue = null
+            renderIsland()
+        }
     }
 
     private fun homeBadgeView() = label("Définir par défaut", 13, onAccent, 700).apply {
@@ -972,6 +1061,7 @@ class HomeActivity : Activity() {
             cover = { recent.cover(it) }
             playRecent = { item -> mediaResume.play(item.source, media.live(), item.mediaId) }
             browse = { pickingStation = true; renderMedia(); showCabinPage(CABIN_RADIO) }
+            tabs = { radioAside = true; renderMedia(); showCabinPage(CABIN_HOME) }
         }
         radioBody = radioCard.view().apply { visibility = View.GONE }
         mediaBody = column()
@@ -987,6 +1077,8 @@ class HomeActivity : Activity() {
     private lateinit var radioCard: RadioCard
     /** Cabine: « Toutes » on the radio player shows the stations until one is picked or another tab chosen. */
     private var pickingStation = false
+    /** Cabine: the driver went back to the tabs from the radio player; the Lecteur tab or a new station brings it back. */
+    private var radioAside = false
 
     /** The radio app itself. */
     internal fun openRadio() {
@@ -1544,6 +1636,16 @@ class HomeActivity : Activity() {
      * large, the instruction, and the time left with the arrival on the right. The places row makes way for it.
      */
     private fun renderNav(nav: NavInfo?) {
+        // The trip to offer again at the next start: guided until now, forgotten once it ends near the destination.
+        val now = System.currentTimeMillis()
+        if (nav != null) {
+            if (now - prefs.getLong(TRIP_GUIDED_AT, 0L) > 60_000) prefs.edit().putLong(TRIP_GUIDED_AT, now).apply()
+            if (islandResume != null) { islandResume = null; renderIsland() }
+        } else {
+            if (lastNav != null && (Navigation.meters(lastNav?.distance) ?: Double.MAX_VALUE) < 800) navigation.tripArrived()
+            if (routeShown) { ownMap.route(emptyList()); routeShown = false }
+            routeAt = 0L
+        }
         guiding = nav != null
         // The turn is shown once: on the road of the « Route » card when that style is on, else on the map.
         ownMap.guide(nav.takeIf { roadGauge == null })
@@ -2154,6 +2256,7 @@ class HomeActivity : Activity() {
         cabinApps.visibility = if (page == CABIN_APPS) View.VISIBLE else View.GONE
         cabinRadio.visibility = if (page == CABIN_RADIO) View.VISIBLE else View.GONE
         if (page == CABIN_APPS) renderCabinApps()
+        if (page == CABIN_PLAYER && radioAside) { radioAside = false; renderMedia() }
         if (page == CABIN_RADIO) showRadioShelf(radioShelf())
         else if (pickingStation) { pickingStation = false; renderMedia() }
         cabinTabs.forEach { tab ->
@@ -2300,7 +2403,9 @@ class HomeActivity : Activity() {
             return
         }
         // Back to the radio's player, like the Classique's, with the station picked.
-        if (pickingStation) { pickingStation = false; showCabinPage(CABIN_HOME); renderMedia() }
+        radioAside = false
+        if (pickingStation) { pickingStation = false; showCabinPage(CABIN_HOME) }
+        renderMedia()
     }
 
     /**
@@ -2952,7 +3057,10 @@ class HomeActivity : Activity() {
         prayerDetail.text = next?.let {
             // Habous times are Moroccan wall-clock times, like the head unit's own clock.
             val minutes = Duration.between(LocalDateTime.now(), it.dateTime).toMinutes()
-            islandPrayer = if (minutes in 0..15) "${it.prayer.label} " + (if (minutes <= 0) "maintenant" else "dans $minutes min") else null
+            // On the road (guided or moving), the prayer pill offers the nearest mosque: one tap searches it.
+            val driving = NavWatch.nav.value != null || (gps.snapshot().speed.kmh ?: 0) >= TripMeter.MOVING_KMH
+            islandPrayer = if (minutes in 0..(if (driving) 20 else 15)) "${it.prayer.label} " +
+                (if (minutes <= 0) "maintenant" else "dans $minutes min") + (if (driving) " · Mosquée ›" else "") else null
             when {
                 minutes <= 0 -> "maintenant"
                 minutes < 60 -> "dans $minutes min"
@@ -3374,7 +3482,7 @@ class HomeActivity : Activity() {
         val hasMedia = state.source != null && (state.title != null || state.playing)
         // Radio Maroc & Coran gets its own player look; every other app the common card.
         // Classique and Cabine (in its own narrower layout); the Cabine shows its tabs while a station is picked.
-        val radio = hasMedia && state.source == RADIO_PACKAGE && (!studio || cabin) && !pickingStation
+        val radio = hasMedia && state.source == RADIO_PACKAGE && (!studio || cabin) && !pickingStation && !radioAside
         radioBody.visibility = if (radio) View.VISIBLE else View.GONE
         mediaBody.visibility = if (radio) View.GONE else View.VISIBLE
         if (radio) radioCard.bind(state)
@@ -4177,6 +4285,8 @@ class HomeActivity : Activity() {
         const val INVERT_TURNS = "invert_turns"
         const val CABIN_DARK = "cabin_dark"
         const val RECENT_DESTINATIONS = "recent_destinations"
+        const val TRIP_GUIDED_AT = "trip_guided_at"
+        const val TRIP_OFFERED = "trip_offered"
         const val RADIO_SHELF = "radio_shelf"
         // The Cabine music card's pages.
         const val CABIN_HOME = 0

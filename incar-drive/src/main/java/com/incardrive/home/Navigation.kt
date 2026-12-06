@@ -66,7 +66,7 @@ internal class Navigation(private val activity: Activity, private val prefs: Sha
         NavApp.MAPS -> AppLinks(activity).navigate(destination)
         NavApp.WAZE -> start(view(wazeLink(destination), NavApp.WAZE))
     }.also {
-        if (it) HomeVisibility.destinationPickedAt = android.os.SystemClock.elapsedRealtime()
+        if (it) { HomeVisibility.destinationPickedAt = android.os.SystemClock.elapsedRealtime(); rememberTrip("goto:$destination") }
     }
 
     /** Guidance home or to work, saved in the navigation app's own account. */
@@ -74,7 +74,32 @@ internal class Navigation(private val activity: Activity, private val prefs: Sha
         NavApp.MAPS -> AppLinks(activity).navigate(mapsLabel(work))
         NavApp.WAZE -> start(view("https://waze.com/ul?favorite=${if (work) "work" else "home"}&navigate=yes", NavApp.WAZE))
     }.also {
-        if (it) HomeVisibility.destinationPickedAt = android.os.SystemClock.elapsedRealtime()
+        if (it) { HomeVisibility.destinationPickedAt = android.os.SystemClock.elapsedRealtime(); rememberTrip(if (work) "saved:work" else "saved:home") }
+    }
+
+    private fun rememberTrip(trip: String) = prefs.edit().putString(LAST_TRIP, trip).apply()
+
+    /** The trip last started from Incar Drive and not yet arrived, by its name (« Maison », an address), or null. */
+    fun lastTrip(): String? = when (val trip = prefs.getString(LAST_TRIP, null)) {
+        null -> null
+        "saved:home" -> "Maison"
+        "saved:work" -> "Travail"
+        else -> trip.removePrefix("goto:").takeIf { it.isNotBlank() }
+    }
+
+    /** The address or « lat,lon » of [lastTrip] when Incar Drive knows it (not Maps' own saved Home and Work). */
+    fun lastTripTarget(): String? = prefs.getString(LAST_TRIP, null)?.takeIf { it.startsWith("goto:") }
+        ?.removePrefix("goto:")?.takeIf { it.isNotBlank() }
+
+    /** The guidance reached its end: nothing to resume at the next start. */
+    fun tripArrived() = prefs.edit().remove(LAST_TRIP).apply()
+
+    /** Guidance again to [lastTrip], in the chosen app. */
+    fun resumeTrip(): Boolean = when (val trip = prefs.getString(LAST_TRIP, null)) {
+        null -> false
+        "saved:home" -> goToSaved(work = false)
+        "saved:work" -> goToSaved(work = true)
+        else -> goTo(trip.removePrefix("goto:"))
     }
 
     /** Places matching [query] around the car. */
@@ -86,6 +111,14 @@ internal class Navigation(private val activity: Activity, private val prefs: Sha
 
     companion object {
         const val KEY = "nav_app"
+        const val LAST_TRIP = "last_trip"
+
+        /** Metres in a notification's distance (« 8,0 km », « 450 m »), or null. */
+        fun meters(distance: String?): Double? {
+            val match = Regex("""(\d+(?:[.,]\d+)?)\s*(km|m)(?![a-z])""").find(distance ?: return null) ?: return null
+            val value = match.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+            return if (match.groupValues[2] == "km") value * 1000 else value
+        }
         private val COORDINATES = Regex("""-?\d+(\.\d+)?,-?\d+(\.\d+)?""")
 
         fun mapsLabel(work: Boolean) = when {

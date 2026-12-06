@@ -50,6 +50,8 @@ internal interface MapLayer {
     var onRotated: ((Float) -> Unit)?
     var cameras: List<Camera>
     var zones: List<List<Pair<Double, Double>>>
+    /** The route to the destination in its traffic colours, under the cameras; empty when there is none. */
+    var route: List<RoutePiece>
     fun moveTo(lat: Double, lon: Double, heading: Float?, kmh: Int?)
     fun zoomBy(step: Int)
     fun recentre()
@@ -89,6 +91,7 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
             if (map is TileView) map.setOnClickListener { open() }
             // The home screen is rebuilt now and then: the new map keeps the cameras found so far.
             map.zones = shownZones
+            map.route = shownRoute
             map.cameras = shownCameras
             addView(map.view, FrameLayout.LayoutParams(-1, -1))
             // Zoom, at the right edge.
@@ -197,6 +200,14 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
 
     private var shownCameras: List<Camera> = emptyList()
     private var shownZones: List<List<Pair<Double, Double>>> = emptyList()
+
+    private var shownRoute: List<RoutePiece> = emptyList()
+
+    /** The route line in traffic colours ([TomTomRoute]); empty removes it. */
+    fun route(pieces: List<RoutePiece>) {
+        shownRoute = pieces
+        tiles?.route = pieces
+    }
 
     fun cameras(list: List<Camera>, zones: List<List<Pair<Double, Double>>> = emptyList()) {
         shownCameras = list
@@ -361,6 +372,8 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
             set(value) { field = value; invalidate() }
         /** The road 100 m before and after each camera, coloured red under it. */
         override var zones: List<List<Pair<Double, Double>>> = emptyList()
+        override var route: List<RoutePiece> = emptyList()
+            set(value) { field = value; invalidate() }
         private val zonePath = Path()
         private val zonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -514,6 +527,19 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
                 val dy = (worldY(lat, zoom) - centerY) * tileSize
                 return (carX + dx * cos(angle) - dy * kotlin.math.sin(angle)).toFloat() to
                     (carY + dx * kotlin.math.sin(angle) + dy * cos(angle)).toFloat()
+            }
+            // The route, a white edge under its traffic colours.
+            if (route.isNotEmpty()) {
+                for (edge in listOf(true, false)) for (piece in route) {
+                    zonePath.reset()
+                    piece.points.forEachIndexed { i, (lat, lon) ->
+                        val (x, y) = screen(lat, lon)
+                        if (i == 0) zonePath.moveTo(x, y) else zonePath.lineTo(x, y)
+                    }
+                    zonePaint.strokeWidth = (if (edge) 9 else 6) * density
+                    zonePaint.color = if (edge) (if (night) 0xCC0B1018.toInt() else 0xE6FFFFFF.toInt()) else piece.flow.color
+                    canvas.drawPath(zonePath, zonePaint)
+                }
             }
             // The camera's stretch of road, 100 m each side, in red over the street.
             zonePaint.strokeWidth = 7 * density
