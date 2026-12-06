@@ -1521,14 +1521,23 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
             canvas.drawRect(0f, horizon - 4 * density, w, h, roadPaint)
         }
         if (fade >= 1f) return
-        // Distance marks beside the road.
-        textPaint.typeface = Fonts.get(700)
-        textPaint.textSize = 9 * density
-        textPaint.textAlign = Paint.Align.LEFT
-        textPaint.color = ColorUtils.setAlphaComponent(ink, 0xCC)
-        for (meters in intArrayOf(50, 100)) {
-            val y = at(meters.toFloat())
-            canvas.drawText("$meters m", minOf(mid(y) + half(y) + 5 * density, w - 30 * density), y + 3 * density, textPaint)
+        // The safe following distance, two seconds at the present speed (50 m at 90 km/h): a bar across the lane,
+        // « 2 s » beside it. A car ahead should stay beyond it. Hidden below 20 km/h.
+        if (shown >= 20f) {
+            val gap = (shown / 3.6f * 2f).coerceAtMost(150f)
+            val y = at(gap)
+            val lane = half(y) / 3f
+            linePaint.color = ColorUtils.setAlphaComponent(if (over) alert else 0xFF5FD8B6.toInt(), 0xD9)
+            linePaint.strokeWidth = maxOf(2f * density, lane * .1f)
+            val cap = linePaint.strokeCap
+            linePaint.strokeCap = Paint.Cap.ROUND
+            canvas.drawLine(mid(y) - lane * .85f, y, mid(y) + lane * .85f, y, linePaint)
+            linePaint.strokeCap = cap
+            textPaint.typeface = Fonts.get(700)
+            textPaint.textSize = 10 * density
+            textPaint.textAlign = Paint.Align.LEFT
+            textPaint.color = ColorUtils.setAlphaComponent(ink, 0xE6)
+            canvas.drawText("2 s · ${gap.roundToInt()} m", minOf(mid(y) + lane + 6 * density, w - 62 * density), y + 3.5f * density, textPaint)
         }
         // The limit painted on the lane, like a marking.
         limit?.let { value ->

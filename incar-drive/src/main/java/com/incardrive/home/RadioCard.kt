@@ -34,6 +34,8 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
     private lateinit var genre: TextView
     private lateinit var live: View
     private lateinit var strip: TextView
+    /** The programme line of the large player; only shown when the radio names what airs now. */
+    private var stripRow: View? = null
     private lateinit var stripLabel: TextView
     private lateinit var bars: LevelMeter
     private lateinit var play: ImageButton
@@ -53,15 +55,21 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
                 addView(column().apply {
                     gravity = Gravity.CENTER_HORIZONTAL
                     logo = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
-                    addView(logo, LinearLayout.LayoutParams(dp(118), dp(96)))
+                    addView(logo, LinearLayout.LayoutParams(dp(96), dp(80)))
                     bars = LevelMeter(context, night)
-                    addView(bars, LinearLayout.LayoutParams(dp(80), dp(26)).apply { topMargin = dp(6) })
-                }, LinearLayout.LayoutParams(dp(124), -2))
+                    addView(bars, LinearLayout.LayoutParams(dp(72), dp(22)).apply { topMargin = dp(6) })
+                }, LinearLayout.LayoutParams(dp(100), -2))
                 addView(column().apply {
-                    addView(caps("Radio Maroc", green))
-                    name = label("", 26, text, 700, condensed = true).apply { maxLines = 2 }
-                    genre = label("", 14, muted, 500)
-                    addView(name, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                    // The station's name: two lines at most, a little smaller rather than cut; fixed height so the keys
+                    // never move from one station to the next.
+                    name = label("", 24, text, 700, condensed = true).apply {
+                        maxLines = 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        gravity = Gravity.CENTER_VERTICAL
+                        setAutoSizeTextTypeUniformWithConfiguration(15, 24, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                    }
+                    genre = label("", 13, muted, 500).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+                    addView(name, LinearLayout.LayoutParams(-1, dp(62)))
                     addView(genre, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
                     live = row().apply {
                         gravity = Gravity.CENTER_VERTICAL
@@ -73,11 +81,29 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
                         addView(label("LIVE", 12, Color.WHITE, 700).apply { letterSpacing = .06f })
                         contentDescription = "Radio en direct"
                     }
-                    addView(live, LinearLayout.LayoutParams(-2, dp(22)).apply { topMargin = dp(8) })
-                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10); topMargin = dp(6) })
+                    addView(row().apply {
+                        gravity = Gravity.CENTER_VERTICAL
+                        addView(live, LinearLayout.LayoutParams(-2, dp(22)))
+                        addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+                        // Cabine: back to its tabs (Accueil, Radio, Lecteur, Applis), the radio still playing.
+                        tabs?.let { back ->
+                            addView(ImageButton(context).apply {
+                                setImageResource(R.drawable.ic_home_apps)
+                                imageTintList = ColorStateList.valueOf(text)
+                                background = pressable(GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(stripColor) }, 10)
+                                scaleType = ImageView.ScaleType.FIT_CENTER
+                                setPadding(dp(7), dp(7), dp(7), dp(7))
+                                contentDescription = "Onglets"
+                                setOnClickListener { touch(this); back() }
+                            }, LinearLayout.LayoutParams(dp(34), dp(34)))
+                        }
+                    }, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(6) })
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10); topMargin = dp(4) })
             })
             addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
             addView(row().apply {
+                stripRow = this
+                gravity = Gravity.CENTER_VERTICAL
                 background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(stripColor) }
                 setPadding(dp(6), 0, dp(10), 0)
                 stripLabel = label("RADIO", 11, muted, 700)
@@ -87,19 +113,8 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
                     setPadding(dp(8), 0, dp(8), 0)
                     background = GradientDrawable().apply { cornerRadius = dp(6).toFloat(); setColor(home.tint(home.text, 0x14)) }
                 }, LinearLayout.LayoutParams(-2, dp(24)))
-                strip = label("", 14, text, 500).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+                strip = label("", 13, text, 500).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
                 addView(strip, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
-                tabs?.let { back ->
-                    addView(ImageButton(context).apply {
-                        setImageResource(R.drawable.ic_home_apps)
-                        imageTintList = ColorStateList.valueOf(text)
-                        background = pressable(null, 8)
-                        scaleType = ImageView.ScaleType.FIT_CENTER
-                        setPadding(dp(5), dp(5), dp(5), dp(5))
-                        contentDescription = "Onglets"
-                        setOnClickListener { touch(this); back() }
-                    }, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginStart = dp(4) })
-                }
             }, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(10) })
             addView(row().apply {
                 gravity = Gravity.CENTER
@@ -308,6 +323,8 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
         stripLabel.text = hours ?: if (programme != null) "EN DIRECT" else "RADIO"
         stripLabel.setTextColor(if (programme != null) green else home.muted)
         strip.text = programme ?: listOfNotNull(state.title, state.subtitle?.takeIf { it.isNotBlank() }).joinToString(" · ")
+        // Without a programme the line would only repeat the station and its genre, already shown above it.
+        stripRow?.visibility = if (programme != null) View.VISIBLE else View.INVISIBLE
         strip.contentDescription = programme?.let { listOfNotNull("Émission en cours : $it", hours?.let { h -> "de $h" }).joinToString(" ") }
         live.visibility = if (state.playing) View.VISIBLE else View.INVISIBLE
         bars.visibility = if (state.playing) View.VISIBLE else View.INVISIBLE
