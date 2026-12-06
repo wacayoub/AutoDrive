@@ -17,7 +17,6 @@ import java.util.Locale
 class MediaAccessService : NotificationListenerService() {
 
     private val bubble by lazy { NavBubble(this) }
-    private val dock by lazy { DockOverlay(this) }
 
     // The screen going off and on: the head unit asleep with the contact off, then the car starting again.
     private val screen = object : android.content.BroadcastReceiver() {
@@ -58,17 +57,15 @@ class MediaAccessService : NotificationListenerService() {
         super.onDestroy()
     }
 
-    /** The bar kept at the foot of the other apps carries the guidance; the bubble only when the bar is off. */
+    /** The guidance bubble over the other apps (no bar at their foot: it got in the way of Maps and YouTube). */
     private fun overlays() {
-        dock.render(NavWatch.nav.value, NavWatch.source)
-        if (dock.showing) bubble.hide() else bubble.render(NavWatch.nav.value, NavWatch.source)
+        bubble.render(NavWatch.nav.value, NavWatch.source)
     }
 
     override fun onListenerDisconnected() {
         CallWatch.clear()
         NavWatch.clear()
         bubble.hide()
-        dock.hide()
         HomeVisibility.changed = null
     }
 

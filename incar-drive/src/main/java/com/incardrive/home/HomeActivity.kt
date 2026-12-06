@@ -973,7 +973,7 @@ class HomeActivity : Activity() {
             playRecent = { item -> mediaResume.play(item.source, media.live(), item.mediaId) }
             browse = { pickingStation = true; renderMedia(); showCabinPage(CABIN_RADIO) }
         }
-        radioBody = (if (cabin) radioCard.cabinView() else radioCard.view()).apply { visibility = View.GONE }
+        radioBody = radioCard.view().apply { visibility = View.GONE }
         mediaBody = column()
         return FrameLayout(this).apply {
             background = pressable(LayerDrawable(arrayOf(glass(), mediaWash)))
@@ -3865,17 +3865,6 @@ class HomeActivity : Activity() {
                 startSafely(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
             } else {
                 prefs.edit().putBoolean(NavBubble.ENABLED, !bubbleOn).apply()
-                showSettings()
-            }
-        }
-        val dockOn = prefs.getBoolean(DockOverlay.ENABLED, true) && Settings.canDrawOverlays(this@HomeActivity)
-        setting("Barre du bas partout", "Accueil, tes applis, le guidage, le lecteur et l’heure en bas des autres applis ; petite poignée pendant une vidéo plein écran",
-            if (dockOn) "ON" else "OFF") {
-            if (!Settings.canDrawOverlays(this@HomeActivity)) {
-                prefs.edit().putBoolean(DockOverlay.ENABLED, true).apply()
-                startSafely(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
-            } else {
-                prefs.edit().putBoolean(DockOverlay.ENABLED, !dockOn).apply()
                 showSettings()
             }
         }
