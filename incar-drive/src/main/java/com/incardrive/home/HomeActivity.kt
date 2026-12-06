@@ -255,7 +255,10 @@ class HomeActivity : Activity() {
         Fonts.init(this)
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         links = AppLinks(this)
-        media = MediaSessions(this, ::renderMedia).apply { followActive = true }
+        media = MediaSessions(this, ::renderMedia).apply {
+            followActive = true
+            luxeSkip = { direction -> skipFromLuxe(direction); true }
+        }
         gps = GpsMonitor(this, ::renderSpeed)
         trip = TripMeter(Trip.decode(prefs.getString(TRIP, null)))
         tripLog = TripLog(prefs.getString(TripLog.KEY, null))
@@ -2277,6 +2280,28 @@ class HomeActivity : Activity() {
     private var radioShown: String? = null
     private var radioOnAir: String? = null
 
+    /**
+     * Next / previous while Luxe Radio plays in its own app: the station beside the last one heard in the radio, in the
+     * shelf shown here (the national stations when the favourites are empty), played by Radio Maroc & Coran, which
+     * stops Luxe Radio itself.
+     */
+    private fun skipFromLuxe(direction: Int) {
+        fun pick(stations: List<RadioBrowser.Station>): Boolean {
+            val list = stations.filter { it.key != MediaSessions.LUXE_STATION }
+            if (list.isEmpty()) return false
+            val index = list.indexOfFirst { it.key == prefs.getString(LAST_RADIO, null) }
+            playStation(if (index < 0) (if (direction > 0) list.first() else list.last())
+                else list[Math.floorMod(index + direction, list.size)])
+            return true
+        }
+        radioBrowser.load(radioShelf()) { stations ->
+            if (isDestroyed || pick(stations)) return@load
+            radioBrowser.load(RadioBrowser.SHELVES.first { it.folder == "national" }) { national ->
+                if (!isDestroyed && !pick(national)) Toast.makeText(this, "La radio ne répond pas", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     /** The ring follows the station on air. */
     private fun markRadioOnAir(state: MediaState) {
         val onAir = RadioBrowser.key(state.mediaId).takeIf { state.source == RADIO_PACKAGE && state.playing }
@@ -3479,6 +3504,10 @@ class HomeActivity : Activity() {
             handler.postDelayed({ if (homeInFront) tellRadio(visible = true) }, 2_000)
         }
         mediaSource = state.source
+        // The last station heard in the radio itself, for next / previous from Luxe Radio.
+        RadioBrowser.key(state.mediaId).takeIf { state.source == RADIO_PACKAGE && state.playing && it.isNotEmpty() &&
+            it != MediaSessions.LUXE_STATION && it != prefs.getString(LAST_RADIO, null) }
+            ?.let { prefs.edit().putString(LAST_RADIO, it).apply() }
         val hasMedia = state.source != null && (state.title != null || state.playing)
         // Radio Maroc & Coran gets its own player look; every other app the common card.
         // Classique and Cabine (in its own narrower layout); the Cabine shows its tabs while a station is picked.
@@ -4287,6 +4316,7 @@ class HomeActivity : Activity() {
         const val RECENT_DESTINATIONS = "recent_destinations"
         const val TRIP_GUIDED_AT = "trip_guided_at"
         const val TRIP_OFFERED = "trip_offered"
+        const val LAST_RADIO = "last_radio_station"
         const val RADIO_SHELF = "radio_shelf"
         // The Cabine music card's pages.
         const val CABIN_HOME = 0

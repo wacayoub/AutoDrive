@@ -42,6 +42,20 @@ internal class MediaSessions(context: Context, private val changed: () -> Unit) 
     private var observing = false
     /** Follow whichever app plays now (the home screen) instead of the one chosen with [select]. */
     var followActive = false
+
+    /**
+     * Luxe Radio, picked in Radio Maroc & Coran, plays in Luxe Radio's own app, so its session is the one in front.
+     * Shown as the radio's station, and next / previous go through the radio: [luxeSkip] gets -1 or 1.
+     */
+    var luxeSkip: ((Int) -> Boolean)? = null
+
+    /** Luxe Radio's session plays, started from Radio Maroc & Coran (its session says so in its extras). */
+    private fun luxeViaRadio(current: MediaController?): Boolean {
+        if (current?.packageName != LUXE) return false
+        val radio = available.firstOrNull { it.packageName == RADIO } ?: return false
+        val luxeState = runCatching { radio.extras?.getString("$RADIO.LUXE_STATE") }.getOrNull()
+        return luxeState in setOf("PLAYING", "CONNECTING", "PAUSED")
+    }
     private val callback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = changed()
         override fun onMetadataChanged(metadata: MediaMetadata?) = changed()
@@ -126,25 +140,30 @@ internal class MediaSessions(context: Context, private val changed: () -> Unit) 
                 NOT_FAVORITE_WORDS.none { word -> label.contains(word, ignoreCase = true) }
         }.map { it.action to it.name.toString() }
         // Radio Maroc & Coran's programme guide, from its session extras (only for its own session).
+        val luxe = luxeViaRadio(current)
         val extras = if (current.packageName == RADIO) runCatching { current.extras }.getOrNull() else null
         val programme = extras?.getString("$RADIO.STREAM_TITLE")?.trim()?.takeIf { it.isNotEmpty() }
         return MediaState(
             metadata?.description?.title?.toString(),
             metadata?.description?.subtitle?.toString(),
             metadata?.description?.iconBitmap,
-            status, playback?.actions ?: 0, playing, duration,
+            status, (playback?.actions ?: 0) or (if (luxe) PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS else 0),
+            playing, duration,
             if (duration > 0 && progress >= 0) progress.coerceIn(0, duration) else -1,
             favorites,
-            current.packageName,
-            metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)?.takeIf { it.isNotBlank() },
+            if (luxe) RADIO else current.packageName,
+            if (luxe) LUXE_STATION else metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)?.takeIf { it.isNotBlank() },
             programme,
             extras?.getString("$RADIO.PROGRAMME_HOURS")?.takeIf { programme != null && it.isNotBlank() },
             extras?.getString("$RADIO.PROGRAMME_SOURCE")?.takeIf { programme != null && it.isNotBlank() },
         )
     }
 
-    private companion object {
+    companion object {
         const val RADIO = "com.autodrive.radiomaroc"
+        const val LUXE = "app.luxeradio.ma"
+        /** Luxe Radio's id in Radio Maroc & Coran's catalogue. */
+        const val LUXE_STATION = "https://open.luxeradio.ma/radio/live"
         /** The words of a « favourite » key: Spotify's « Add to Liked Songs », YouTube Music's « J'aime » / « Like ». */
         val FAVORITE_WORDS = listOf("favorite", "favourite", "favori", "like", "j'aime", "j’aime", "liked", "heart")
         /** Their opposites, never shown as the heart: « Dislike », « Je n'aime pas », « Thumbs down ». */
@@ -153,6 +172,8 @@ internal class MediaSessions(context: Context, private val changed: () -> Unit) 
 
     fun command(action: Long): Boolean {
         val session = controller ?: return false
+        if (luxeViaRadio(session) && (action == PlaybackState.ACTION_SKIP_TO_NEXT || action == PlaybackState.ACTION_SKIP_TO_PREVIOUS))
+            return luxeSkip?.invoke(if (action == PlaybackState.ACTION_SKIP_TO_NEXT) 1 else -1) ?: false
         val state = session.playbackState ?: return false
         if (!hasAccess() || state.actions and action == 0L) return false
         return runCatching {

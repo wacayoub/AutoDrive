@@ -1,8 +1,11 @@
-Incar Drive 1.0.50 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.51 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
 **Changements**
+- Luxe Radio : quand elle est choisie dans Radio Maroc & Coran, l’accueil garde la carte de la radio, et les touches station suivante / précédente repassent par Radio Maroc (la station voisine de la dernière écoutée), qui arrête Luxe Radio. Avant, elles partaient vers l’appli Luxe Radio et rien ne changeait.
+
+Comprend aussi la 1.0.50 :
 - Reprise du trajet : si le contact est coupé pendant un guidage lancé depuis l’accueil (Maison, Travail, une adresse), « Reprendre : … › » s’affiche en haut au démarrage pendant 3 minutes ; un appui relance le guidage. La dernière radio repart toujours seule.
 - Pause conseillée : après 2 h de route sans arrêt de 15 minutes, « 2 h 00 de route · une pause ? » s’affiche en orange avec un bip, puis toutes les 30 minutes. Un appui cherche une aire de repos.
 - Prière en route : pendant un trajet, la pastille de la prière apparaît 20 minutes avant, avec « Mosquée › » ; un appui cherche la mosquée la plus proche.
