@@ -29,7 +29,10 @@ import android.widget.Toast
  */
 internal class WidgetBoard(private val home: HomeActivity) {
     private val manager = AppWidgetManager.getInstance(home)
-    private val host = AppWidgetHost(home, HOST_ID)
+    private val host = object : AppWidgetHost(home, HOST_ID) {
+        override fun onCreateView(context: android.content.Context, appWidgetId: Int, appWidget: AppWidgetProviderInfo?) =
+            SafeWidgetView(context)
+    }
     private var pending: Int? = null
     /** The widget being added goes in the map's place rather than on the second page. */
     private var pendingSlot = false
@@ -74,7 +77,7 @@ internal class WidgetBoard(private val home: HomeActivity) {
      * The map's place on the home page holding one widget, meant for Google Maps' own widgets (to test what they
      * show on the Incarlink). Android draws the widget; a tap on it opens Maps as Maps decides.
      */
-    fun slotView(): View = FrameLayout(home).also { slotArea = it; renderSlot() }
+    fun slotView(): View = FrameLayout(home).also { slotArea = it; runCatching { renderSlot() } }
 
     private fun renderSlot() = with(home) {
         val area = slotArea ?: return@with
@@ -100,6 +103,10 @@ internal class WidgetBoard(private val home: HomeActivity) {
 
     fun render() {
         if (!::area.isInitialized) return
+        runCatching { renderWidgets() }
+    }
+
+    private fun renderWidgets() {
         area.removeAllViews()
         val list = ids()
         list.forEachIndexed { index, id ->
@@ -126,7 +133,9 @@ internal class WidgetBoard(private val home: HomeActivity) {
                 override fun getOutline(view: View, outline: Outline) =
                     outline.setRoundRect(0, 0, view.width, view.height, dp(14).toFloat())
             }
-            val widget = host.createView(home, id, info).apply { setPadding(0, 0, 0, 0) }
+            // A widget that cannot be shown here leaves a short note instead of stopping the home screen.
+            val widget: View = runCatching { host.createView(home, id, info).apply { setPadding(0, 0, 0, 0) } }.getOrNull()
+                ?: label("Ce widget ne peut pas s’afficher ici", 13, muted).apply { gravity = Gravity.CENTER }
             addView(widget, FrameLayout.LayoutParams(-1, -1))
             addOnLayoutChangeListener { v, l, t, r, b, ol, ot, or, ob ->
                 if (r - l != or - ol || b - t != ob - ot) size(id, v.width, v.height)
@@ -242,10 +251,13 @@ internal class WidgetBoard(private val home: HomeActivity) {
     }
 
     private fun add(info: AppWidgetProviderInfo, slot: Boolean) {
-        val id = host.allocateAppWidgetId()
+        val id = runCatching { host.allocateAppWidgetId() }.getOrElse {
+            Toast.makeText(home, "Android ne permet pas d’ajouter ce widget ici.", Toast.LENGTH_LONG).show()
+            return
+        }
         pending = id
         pendingSlot = slot
-        if (manager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null)) configure(id)
+        if (runCatching { manager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null) }.getOrDefault(false)) configure(id)
         else try {
             @Suppress("DEPRECATION")
             home.startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
@@ -275,7 +287,7 @@ internal class WidgetBoard(private val home: HomeActivity) {
             slotId()?.let { old -> runCatching { host.deleteAppWidgetId(old) } }
             home.prefs.edit().putInt(SLOT_KEY, id).apply()
             home.closePanel()
-            renderSlot()
+            runCatching { renderSlot() }
             return
         }
         save(ids() + id)
@@ -312,5 +324,36 @@ internal class WidgetBoard(private val home: HomeActivity) {
         const val MAX = 3
         const val REQUEST_BIND = 41
         const val REQUEST_CONFIGURE = 42
+    }
+}
+
+/**
+ * A hosted widget whose own drawing or layout fails (too large a picture, a view Android cannot apply here) goes
+ * blank instead of stopping Incar Drive.
+ */
+internal class SafeWidgetView(context: android.content.Context) : android.appwidget.AppWidgetHostView(context) {
+    private var broken = false
+
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        if (broken) return
+        try { super.dispatchDraw(canvas) } catch (e: RuntimeException) { fail(e) }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        if (broken) return
+        try { super.onLayout(changed, left, top, right, bottom) } catch (e: RuntimeException) { fail(e) }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        try { super.onMeasure(widthMeasureSpec, heightMeasureSpec) } catch (e: RuntimeException) {
+            fail(e)
+            setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
+        }
+    }
+
+    private fun fail(error: RuntimeException) {
+        android.util.Log.w("IncarDrive", "Widget hidden after an error", error)
+        broken = true
+        post { runCatching { removeAllViews() } }
     }
 }

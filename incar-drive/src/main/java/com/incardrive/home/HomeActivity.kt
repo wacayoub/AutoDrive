@@ -254,8 +254,10 @@ class HomeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Fonts.init(this)
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        CrashGuard.install(this, runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty())
+        safeStart()
+        Fonts.init(this)
         links = AppLinks(this)
         media = MediaSessions(this, ::renderMedia).apply {
             followActive = true
@@ -4145,7 +4147,38 @@ class HomeActivity : Activity() {
         hint("Chaque conducteur garde son compteur, ses couleurs, Maison, Travail, sa barre d’applis et son alerte de vitesse.")
     }
 
+    /**
+     * The previous start crashed within a minute: start without the widget in the map's place; after a second such
+     * crash in a row, in the Classique style too. The driver is told, and the error waits in Réglages › Système.
+     */
+    private fun safeStart() {
+        if (!CrashGuard.crashedEarly(this)) {
+            handler.postDelayed({ prefs.edit().putInt(CRASH_STREAK, 0).apply() }, 60_000)
+            return
+        }
+        val streak = prefs.getInt(CRASH_STREAK, 0) + 1
+        prefs.edit().putInt(CRASH_STREAK, streak).putBoolean(MAP_WIDGET, false)
+            .apply { if (streak >= 2) putString(LOOK, CLASSIC) }.apply()
+        handler.postDelayed({ prefs.edit().putInt(CRASH_STREAK, 0).apply() }, 60_000)
+        handler.postDelayed({
+            Toast.makeText(this, "Incar Drive s’était arrêté : " + (if (streak >= 2) "style Classique et carte remis"
+                else "carte remise à la place du widget") + ". L’erreur est dans Réglages › Système.", Toast.LENGTH_LONG).show()
+        }, 1_500)
+    }
+
     private fun LinearLayout.systemSettings() {
+        CrashGuard.last(this@HomeActivity)?.let { crash ->
+            section("Dernière erreur d’Incar Drive")
+            addView(label(crash.lines().take(14).joinToString("\n"), 11, muted).apply {
+                maxLines = 14
+                ellipsize = null
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(getColor(R.color.home_chip)) }
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            setting("Effacer l’erreur", "Prends-la en photo avant, pour la corriger", "›") {
+                CrashGuard.clear(this@HomeActivity); recreate()
+            }
+        }
         section("Mises à jour")
         addView(row().apply {
             val message = label("", 14, text, 600).apply { maxLines = 2 }
@@ -4326,6 +4359,7 @@ class HomeActivity : Activity() {
         const val CABIN_BACK = "cabin_back"
         const val INVERT_TURNS = "invert_turns"
         const val CABIN_DARK = "cabin_dark"
+        const val CRASH_STREAK = "crash_streak"
         const val RECENT_DESTINATIONS = "recent_destinations"
         const val TRIP_GUIDED_AT = "trip_guided_at"
         const val TRIP_OFFERED = "trip_offered"
