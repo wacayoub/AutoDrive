@@ -17,8 +17,8 @@ android {
         applicationId 'com.incardrive.home'
         minSdk 30
         targetSdk 35
-        versionCode providers.gradleProperty('incarDriveVersionCode').getOrElse('54').toInteger()
-        versionName providers.gradleProperty('incarDriveVersionName').getOrElse('1.0.53')
+        versionCode providers.gradleProperty('incarDriveVersionCode').getOrElse('55').toInteger()
+        versionName providers.gradleProperty('incarDriveVersionName').getOrElse('1.0.54')
         // The driver's own Google Maps key for the home map, kept out of git: .release-signing/maps-api-key.txt (or the
         // incarDriveMapsKey property). Without it the home map stays OpenStreetMap.
         def keyFile = rootProject.file('.release-signing/maps-api-key.txt')

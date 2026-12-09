@@ -1061,7 +1061,8 @@ class HomeActivity : Activity() {
         radioCard = RadioCard(this) { action ->
             media.command(action) || (action == PlaybackState.ACTION_PLAY_PAUSE && media.command(PlaybackState.ACTION_PLAY))
         }
-        if (cabin) radioCard.apply {
+        // Cabine shows the Classique's media card since 1.0.54; its tabbed player stays in the code, unused.
+        if (cabin && !CABIN_CLASSIC_MEDIA) radioCard.apply {
             recents = { recent.items.filter { it.source == RADIO_PACKAGE } }
             cover = { recent.cover(it) }
             playRecent = { item -> mediaResume.play(item.source, media.live(), item.mediaId) }
@@ -1076,10 +1077,12 @@ class HomeActivity : Activity() {
             setOnClickListener { openMediaSource() }
             addView(mediaBody, FrameLayout.LayoutParams(-1, -1))
             addView(radioBody, FrameLayout.LayoutParams(-1, -1))
-        }.also { if (cabin) cabinMediaBody() else if (studio) studioMediaBody() else buildMediaBody() }
+        }.also { if (cabin && !CABIN_CLASSIC_MEDIA) cabinMediaBody() else if (studio && !cabin) studioMediaBody() else buildMediaBody() }
     }
 
     private lateinit var radioCard: RadioCard
+    /** The card holds the Classique's player (Classique, and the Cabine). */
+    private val classicMedia get() = !studio || (cabin && CABIN_CLASSIC_MEDIA)
     /** Cabine: « Toutes » on the radio player shows the stations until one is picked or another tab chosen. */
     private var pickingStation = false
     /** Cabine: the driver went back to the tabs from the radio player; the Lecteur tab or a new station brings it back. */
@@ -3549,7 +3552,7 @@ class HomeActivity : Activity() {
                 mediaSubtitle.text = state.subtitle.orEmpty()
             }
         }
-        if (studio) {
+        if (studio && !classicMedia) {
             // Studio: the controls stay at the card's foot, the green tile always says what one tap does.
             mediaControls.visibility = View.VISIBLE
             mediaAction.visibility = View.VISIBLE
@@ -3575,7 +3578,7 @@ class HomeActivity : Activity() {
         // The whole cover or station logo, square and never cut, straight on the card: the coloured placeholder behind
         // it (and its shadow) only while there is none.
         mediaArt.setBackgroundColor(Color.TRANSPARENT)
-        if (studio) (mediaArt.parent as? View)?.let { frame ->
+        if (studio && !classicMedia) (mediaArt.parent as? View)?.let { frame ->
             if (frame.getTag(R.id.home_art_placeholder) == null) {
                 frame.setTag(R.id.home_art_placeholder, frame.background ?: ColorDrawable(Color.TRANSPARENT))
                 frame.setTag(R.id.home_art_elevation, frame.elevation)
@@ -4329,6 +4332,7 @@ class HomeActivity : Activity() {
         const val LAST_RADIO = "last_radio_station"
         const val RADIO_SHELF = "radio_shelf"
         // The Cabine music card's pages.
+        const val CABIN_CLASSIC_MEDIA = true
         const val CABIN_HOME = 0
         const val CABIN_PLAYER = 1
         const val CABIN_APPS = 2
