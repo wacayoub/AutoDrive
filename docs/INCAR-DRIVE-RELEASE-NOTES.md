@@ -1,8 +1,12 @@
-Incar Drive 1.0.52 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.53 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
 **Changements**
+- Style Cabine : le fond est maintenant le ciel du style Classique (il suit le soleil et la météo). Réglages › Écran › Fond de la Cabine : Ciel, Dégradé doux ou Fond d’écran Android.
+- Essai du widget Google Maps : Réglages › Écran › Au milieu de l’accueil › « Widget Maps (essai) ». La carte laisse sa place à un widget de Google Maps (ou, s’il n’y en a pas, au widget de ton choix). Android peut demander une fois d’autoriser Incar Drive à placer des widgets. Le bouton « Changer » en choisit un autre ; « Carte » remet la carte.
+
+Comprend aussi la 1.0.52 :
 - Carte de la route : les repères fixes « 50 m » et « 100 m » sont remplacés par la distance de sécurité : une barre sur la route à 2 secondes devant toi, avec sa distance (ex. « 2 s · 50 m » à 90 km/h, en rouge au-dessus de la limite). Elle apparaît dès 20 km/h.
 - Lecteur radio : le nom de la station s’affiche sur 2 lignes et sa taille s’adapte (plus coupé), logo un peu plus petit, sans l’étiquette « Radio Maroc » au-dessus.
 - Lecteur radio : la ligne d’infos (émission en cours) n’apparaît que si une émission est connue ; le bouton des onglets passe à côté de LIVE.

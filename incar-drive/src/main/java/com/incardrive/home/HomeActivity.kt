@@ -157,6 +157,8 @@ class HomeActivity : Activity() {
     internal val cabin by lazy { prefs.getString(LOOK, null) == CABIN }
     /** Cabine over the driver's Android wallpaper rather than its own soft gradient. */
     private val cabinWallpaper by lazy { cabin && prefs.getString(CABIN_BACK, null) == WALLPAPER }
+    /** Cabine over the Classique's sky (the default), which follows the sun and the weather. */
+    private val cabinSky by lazy { cabin && prefs.getString(CABIN_BACK, null).let { it == null || it == SKY || it == SOFT } }
     // Cabine shares the Studio's frame (opaque cards, thin top bar); what differs asks for [cabin].
     internal val studio by lazy { prefs.getString(LOOK, null) == STUDIO || cabin }
     /** The Studio's one accent, a clear blue like the reference cabin's. */
@@ -694,18 +696,18 @@ class HomeActivity : Activity() {
                 addPage(row().apply {
                     gravity = Gravity.FILL
                     // The map takes the favourites' place when chosen; they move to page 2.
-                    fun map() = if (mapOnHome()) ownMap.view() else favoritesCard()
+                    fun map() = if (mapWidget()) widgets.slotView() else if (mapOnHome()) ownMap.view() else favoritesCard()
                     if (cabin) {
                         // Cabine: three flat cards side by side, nearly touching: the car, the map, the player.
                         addView(speedCard(), LinearLayout.LayoutParams(0, -1, 1f))
-                        addView(if (mapOnHome()) withSearch(map()) else map(),
+                        addView(if (mapOnHome() && !mapWidget()) withSearch(map()) else map(),
                             LinearLayout.LayoutParams(0, -1, 1.1f).apply { marginStart = dp(5); marginEnd = dp(5) })
                         addView(mediaCard(), LinearLayout.LayoutParams(0, -1, 1f))
                     } else if (studio) {
                         // Studio: the road on the left, the map in the middle, the media on the right, each card lifted.
                         val lift = dp(3).toFloat()
                         addView(speedCard().apply { elevation = lift }, LinearLayout.LayoutParams(0, -1, 1f))
-                        addView((if (mapOnHome()) withBanner(map()) else map()).apply { elevation = lift },
+                        addView((if (mapOnHome() && !mapWidget()) withBanner(map()) else map()).apply { elevation = lift },
                             LinearLayout.LayoutParams(0, -1, 1.04f).apply { marginStart = dp(7); marginEnd = dp(7) })
                         addView(mediaCard().apply { elevation = lift }, LinearLayout.LayoutParams(0, -1, 1f))
                     } else {
@@ -1585,6 +1587,8 @@ class HomeActivity : Activity() {
     private fun carColor() = prefs.getInt(CAR_COLOR, CAR_COLORS.getValue("Blanc"))
 
     private fun mapOnHome() = prefs.getBoolean(MAP_ON_HOME, true)
+    /** A widget (Google Maps', to test) in the map's place. */
+    private fun mapWidget() = mapOnHome() && prefs.getBoolean(MAP_WIDGET, false)
 
     private fun navMissing() = Toast.makeText(this, "${navigation.app().label} n’est pas installé.", Toast.LENGTH_LONG).show()
 
@@ -2756,7 +2760,7 @@ class HomeActivity : Activity() {
      * Cabine: the wallpaper shows through; only a light veil over it, paler by day and darker by night, so the top bar
      * and the dock stay readable on any picture.
      */
-    private fun cabinBackdrop(): Drawable = if (!cabinWallpaper) SoftBlobBackdrop(night) else GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+    private fun cabinBackdrop(): Drawable = if (cabinSky) skyBackdrop() else if (!cabinWallpaper) SoftBlobBackdrop(night) else GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
         if (night) intArrayOf(0x8C000000.toInt(), 0x40000000, 0x8C000000.toInt())
         else intArrayOf(0x99FFFFFF.toInt(), 0x33FFFFFF, 0x99FFFFFF.toInt()))
 
@@ -3055,7 +3059,7 @@ class HomeActivity : Activity() {
 
     /** Called every minute and on new weather: the sun moves, so the sky follows it. */
     private fun renderSky() {
-        if (studio) return
+        if (studio && !cabinSky) return
         if (::screenRoot.isInitialized && currentSky() != shownSky) screenRoot.background = skyBackdrop()
     }
 
@@ -3931,14 +3935,16 @@ class HomeActivity : Activity() {
                 prefs.edit().putBoolean(CABIN_DARK, it).apply()
             }
             section("Fond de la Cabine")
-            pick(listOf(SOFT, WALLPAPER), if (cabinWallpaper) WALLPAPER else SOFT,
-                { if (it == WALLPAPER) "Fond d’écran Android" else "Dégradé doux" }, { null }) {
+            pick(listOf(SKY, BLOBS, WALLPAPER), if (cabinSky) SKY else if (cabinWallpaper) WALLPAPER else BLOBS,
+                { when (it) { WALLPAPER -> "Fond d’écran Android"; BLOBS -> "Dégradé doux"; else -> "Ciel (comme Classique)" } }, { null }) {
                 prefs.edit().putString(CABIN_BACK, it).apply()
             }
         }
         section(if (studio) "Au milieu de l’accueil" else "À droite de l’accueil")
-        pick(listOf(true, false), mapOnHome(), { if (it) "Carte" else "Favoris" }, { null }) {
-            prefs.edit().putBoolean(MAP_ON_HOME, it).apply()
+        pick(listOf(MAP_PLACE_MAP, MAP_PLACE_WIDGET, MAP_PLACE_FAVOURITES),
+            if (mapWidget()) MAP_PLACE_WIDGET else if (mapOnHome()) MAP_PLACE_MAP else MAP_PLACE_FAVOURITES,
+            { when (it) { MAP_PLACE_WIDGET -> "Widget Maps (essai)"; MAP_PLACE_FAVOURITES -> "Favoris"; else -> "Carte" } }, { null }) {
+            prefs.edit().putBoolean(MAP_ON_HOME, it != MAP_PLACE_FAVOURITES).putBoolean(MAP_WIDGET, it == MAP_PLACE_WIDGET).apply()
         }
         section("Couleur du tableau de bord")
         addView(accentPicker(), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
@@ -4292,6 +4298,10 @@ class HomeActivity : Activity() {
         const val SOUND_PROFILE = "sound_profile"
         const val MY_PLACES = "my_places"
         const val MAP_ON_HOME = "map_on_home"
+        const val MAP_WIDGET = "map_widget"
+        const val MAP_PLACE_MAP = "map"
+        const val MAP_PLACE_WIDGET = "widget"
+        const val MAP_PLACE_FAVOURITES = "favourites"
         private var reopenSettings = false
         private var settingsTab = 0
         // The welcome scene plays once per start of the app's process, not at every theme change.
@@ -4324,7 +4334,10 @@ class HomeActivity : Activity() {
         const val CABIN_APPS = 2
         const val CABIN_RADIO = 3
         const val REQUEST_VOICE = 4711
+        /** Before 1.0.53 « soft » was the default gradient: it now means the sky, as the default. */
         const val SOFT = "soft"
+        const val SKY = "sky"
+        const val BLOBS = "blobs"
         const val WALLPAPER = "wallpaper"
         // Height of the navigation foot of the driving card, in dp.
         const val DRIVE_FOOTER = 88

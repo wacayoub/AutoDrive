@@ -31,6 +31,9 @@ internal class WidgetBoard(private val home: HomeActivity) {
     private val manager = AppWidgetManager.getInstance(home)
     private val host = AppWidgetHost(home, HOST_ID)
     private var pending: Int? = null
+    /** The widget being added goes in the map's place rather than on the second page. */
+    private var pendingSlot = false
+    private var slotArea: FrameLayout? = null
     private var editing = false
     private lateinit var area: LinearLayout
 
@@ -62,6 +65,37 @@ internal class WidgetBoard(private val home: HomeActivity) {
             addView(area, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10) })
             render()
         }
+    }
+
+    /** The widget chosen for the map's place on the home page, if it is still installed. */
+    private fun slotId(): Int? = home.prefs.getInt(SLOT_KEY, -1).takeIf { it >= 0 && manager.getAppWidgetInfo(it) != null }
+
+    /**
+     * The map's place on the home page holding one widget, meant for Google Maps' own widgets (to test what they
+     * show on the Incarlink). Android draws the widget; a tap on it opens Maps as Maps decides.
+     */
+    fun slotView(): View = FrameLayout(home).also { slotArea = it; renderSlot() }
+
+    private fun renderSlot() = with(home) {
+        val area = slotArea ?: return@with
+        area.removeAllViews()
+        val id = slotId()
+        val info = id?.let { manager.getAppWidgetInfo(it) }
+        if (id == null || info == null) {
+            area.addView(addCard(empty = true, slot = true), FrameLayout.LayoutParams(-1, -1))
+            return@with
+        }
+        area.addView(card(id, info), FrameLayout.LayoutParams(-1, -1))
+        area.addView(label("Changer", 12, text, 700).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            background = pressable(GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(getColor(R.color.home_chip), 0xE6))
+            }, 12)
+            contentDescription = "Changer le widget"
+            setOnClickListener { showPicker(slot = true) }
+        }, FrameLayout.LayoutParams(-2, dp(28), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(6), dp(6)) })
     }
 
     fun render() {
@@ -126,7 +160,7 @@ internal class WidgetBoard(private val home: HomeActivity) {
         }
     }
 
-    private fun addCard(empty: Boolean): View = with(home) {
+    private fun addCard(empty: Boolean, slot: Boolean = false): View = with(home) {
         column().apply {
             gravity = Gravity.CENTER
             background = pressable(GradientDrawable().apply {
@@ -139,30 +173,38 @@ internal class WidgetBoard(private val home: HomeActivity) {
                 imageTintList = ColorStateList.valueOf(muted)
             }, LinearLayout.LayoutParams(dp(28), dp(28)))
             if (empty) {
-                addView(label("Ajouter un widget", 15, text, 700).apply { gravity = Gravity.CENTER },
+                addView(label(if (slot) "Ajouter le widget Maps" else "Ajouter un widget", 15, text, 700).apply { gravity = Gravity.CENTER },
                     LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
-                addView(label("Agenda, musique, horloge… des applis installées", 12, muted).apply {
+                addView(label(if (slot) "Essai : un widget de Google Maps à la place de la carte"
+                    else "Agenda, musique, horloge… des applis installées", 12, muted).apply {
                     gravity = Gravity.CENTER
                     maxLines = 2
                 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
             }
-            contentDescription = "Ajouter un widget"
-            setOnClickListener { showPicker() }
+            contentDescription = if (slot) "Ajouter le widget Maps" else "Ajouter un widget"
+            setOnClickListener { showPicker(slot) }
         }
     }
 
-    private fun showPicker() = with(home) {
-        val providers = runCatching { manager.installedProviders }.getOrDefault(emptyList())
+    private fun showPicker(slot: Boolean = false) = with(home) {
+        val all = runCatching { manager.installedProviders }.getOrDefault(emptyList())
             .sortedBy { it.loadLabel(packageManager).lowercase() }
-        if (ids().size >= MAX) {
+        // For the map's place, Google Maps' widgets first; every widget when Maps offers none.
+        val maps = all.filter { it.provider.packageName == AppLinks.MAPS }
+        val providers = if (slot && maps.isNotEmpty()) maps else all
+        if (!slot && ids().size >= MAX) {
             Toast.makeText(this, "Trois widgets au maximum : retire d’abord un widget.", Toast.LENGTH_LONG).show()
             return@with
         }
         openPanel(HomeActivity.Page.WIDGETS, column().apply {
             background = sheet()
             setPadding(dp(16), dp(12), dp(16), dp(10))
-            addView(panelHeader("Ajouter un widget", if (providers.isEmpty()) "Aucune appli installée ne propose de widget"
-                else "Touche un widget pour le placer sur la deuxième page"))
+            addView(panelHeader(if (slot) "Widget à la place de la carte" else "Ajouter un widget", when {
+                providers.isEmpty() -> "Aucune appli installée ne propose de widget"
+                slot && maps.isEmpty() -> "Google Maps ne propose aucun widget ici ; tous les widgets sont listés"
+                slot -> "Les widgets de Google Maps : touche-en un pour l’essayer"
+                else -> "Touche un widget pour le placer sur la deuxième page"
+            }))
             addView(GridView(context).apply {
                 numColumns = 3
                 verticalSpacing = dp(8)
@@ -190,7 +232,7 @@ internal class WidgetBoard(private val home: HomeActivity) {
                                 addView(label(info.loadLabel(packageManager), 14, text, 700))
                                 addView(label(appName, 11, muted), wrap().apply { topMargin = dp(2) })
                             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
-                            setOnClickListener { add(info) }
+                            setOnClickListener { add(info, slot) }
                             layoutParams = ViewGroup.LayoutParams(-1, dp(64))
                         }
                     }
@@ -199,9 +241,10 @@ internal class WidgetBoard(private val home: HomeActivity) {
         })
     }
 
-    private fun add(info: AppWidgetProviderInfo) {
+    private fun add(info: AppWidgetProviderInfo, slot: Boolean) {
         val id = host.allocateAppWidgetId()
         pending = id
+        pendingSlot = slot
         if (manager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null)) configure(id)
         else try {
             @Suppress("DEPRECATION")
@@ -228,6 +271,13 @@ internal class WidgetBoard(private val home: HomeActivity) {
 
     private fun finish(id: Int) {
         pending = null
+        if (pendingSlot) {
+            slotId()?.let { old -> runCatching { host.deleteAppWidgetId(old) } }
+            home.prefs.edit().putInt(SLOT_KEY, id).apply()
+            home.closePanel()
+            renderSlot()
+            return
+        }
         save(ids() + id)
         home.closePanel()
         render()
@@ -258,6 +308,7 @@ internal class WidgetBoard(private val home: HomeActivity) {
     private companion object {
         const val HOST_ID = 2026
         const val KEY = "widgets"
+        const val SLOT_KEY = "map_widget_id"
         const val MAX = 3
         const val REQUEST_BIND = 41
         const val REQUEST_CONFIGURE = 42
