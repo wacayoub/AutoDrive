@@ -1,8 +1,15 @@
-Incar Drive 1.0.58 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.59 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
-**Changements**
+**Changements** (grand ménage de l’accueil)
+- Barre du bas (styles Studio et Cabine) : le petit lecteur n’apparaît plus quand rien ne joue. La carte Média le dit déjà ; il revient dès qu’une radio ou une vidéo joue.
+- Prière : la pastille du haut ne répète plus la prochaine prière, déjà affichée en bas à droite. Elle ne s’affiche qu’en roulant, dans les 20 minutes avant la prière, avec la mosquée la plus proche à un toucher.
+- Média : la rangée « Récents » reste cachée tant que rien n’a été écouté, au lieu de cases vides.
+- Retiré : l’essai « Widget Maps » à la place de la carte, qui avait arrêté Incar Drive. Le réglage propose maintenant Carte ou Favoris. Les widgets de la deuxième page restent.
+- Réglages : « Diagnostic du guidage » passe de Navigation à Système › Diagnostic, avec les autres outils de dépannage.
+
+Comprend aussi la 1.0.58 :
 - Fenêtres (mise à jour, choix, diagnostics) : elles prennent les couleurs d’Incar Drive, blanches le jour et bleu nuit la nuit, avec des coins arrondis. Avant, la fenêtre de mise à jour était grise avec un texte blanc peu lisible.
 
 Comprend aussi la 1.0.57 :

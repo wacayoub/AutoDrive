@@ -713,18 +713,18 @@ class HomeActivity : Activity() {
                 addPage(row().apply {
                     gravity = Gravity.FILL
                     // The map takes the favourites' place when chosen; they move to page 2.
-                    fun map() = if (mapWidget()) widgets.slotView() else if (mapOnHome()) ownMap.view() else favoritesCard()
+                    fun map() = if (mapOnHome()) ownMap.view() else favoritesCard()
                     if (cabin) {
                         // Cabine: three flat cards side by side, nearly touching: the car, the map, the player.
                         addView(speedCard(), LinearLayout.LayoutParams(0, -1, 1f))
-                        addView(if (mapOnHome() && !mapWidget()) withSearch(map()) else map(),
+                        addView(if (mapOnHome()) withSearch(map()) else map(),
                             LinearLayout.LayoutParams(0, -1, 1.1f).apply { marginStart = dp(5); marginEnd = dp(5) })
                         addView(mediaCard(), LinearLayout.LayoutParams(0, -1, 1f))
                     } else if (studio) {
                         // Studio: the road on the left, the map in the middle, the media on the right, each card lifted.
                         val lift = dp(3).toFloat()
                         addView(speedCard().apply { elevation = lift }, LinearLayout.LayoutParams(0, -1, 1f))
-                        addView((if (mapOnHome() && !mapWidget()) withBanner(map()) else map()).apply { elevation = lift },
+                        addView((if (mapOnHome()) withBanner(map()) else map()).apply { elevation = lift },
                             LinearLayout.LayoutParams(0, -1, 1.04f).apply { marginStart = dp(7); marginEnd = dp(7) })
                         addView(mediaCard().apply { elevation = lift }, LinearLayout.LayoutParams(0, -1, 1f))
                     } else {
@@ -1169,6 +1169,7 @@ class HomeActivity : Activity() {
 
     private val recent by lazy { RecentMedia(this) }
     private lateinit var recentGrid: LinearLayout
+    private var recentTitle: View? = null
 
     /**
      * The Studio media card, laid out like the reference cabin's player: the cover small at the top with the app and
@@ -1229,7 +1230,8 @@ class HomeActivity : Activity() {
             }
             addView(mediaAction, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
             addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(caps("Récents", muted), wrap().apply { marginStart = dp(1) })
+            recentTitle = caps("Récents", muted)
+            addView(recentTitle, wrap().apply { marginStart = dp(1) })
             recentGrid = column()
             addView(recentGrid, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(6) })
             mediaControls = row().apply {
@@ -1271,6 +1273,10 @@ class HomeActivity : Activity() {
         if (!::recentGrid.isInitialized) return
         recentGrid.removeAllViews()
         val items = recent.items
+        // Nothing heard yet: no row of empty squares, the title goes with them.
+        val none = if (items.isEmpty()) View.INVISIBLE else View.VISIBLE
+        recentGrid.visibility = none
+        recentTitle?.visibility = none
         val count = if (cabin) 6 else 4
         val perRow = if (cabin) 3 else 4
         (0 until count).chunked(perRow).forEachIndexed { line, indexes ->
@@ -1617,8 +1623,6 @@ class HomeActivity : Activity() {
     private fun carColor() = prefs.getInt(CAR_COLOR, CAR_COLORS.getValue("Blanc"))
 
     private fun mapOnHome() = prefs.getBoolean(MAP_ON_HOME, true)
-    /** A widget (Google Maps', to test) in the map's place. */
-    private fun mapWidget() = mapOnHome() && prefs.getBoolean(MAP_WIDGET, false)
 
     private fun navMissing() = Toast.makeText(this, "${navigation.app().label} n’est pas installé.", Toast.LENGTH_LONG).show()
 
@@ -1947,6 +1951,7 @@ class HomeActivity : Activity() {
 
     private lateinit var dockArt: ImageView
     private lateinit var dockTitle: TextView
+    private var dockPlayer: View? = null
     private lateinit var dockPlay: ImageButton
 
     /**
@@ -2009,8 +2014,9 @@ class HomeActivity : Activity() {
         addView(dockApps, LinearLayout.LayoutParams(-2, -1))
         renderDockApps()
         addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-        // The small player: artwork, title, play and next.
+        // The small player: artwork, title, play and next; away while nothing plays (the media card says so already).
         addView(row().apply {
+            dockPlayer = this
             gravity = Gravity.CENTER_VERTICAL
             background = pressable(null, 12)
             dockArt = ImageView(context).apply {
@@ -2113,8 +2119,9 @@ class HomeActivity : Activity() {
         addView(dockApps, LinearLayout.LayoutParams(-2, -1))
         renderDockApps()
         addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-        // The small player: artwork, title, play and next.
+        // The small player: artwork, title, play and next; away while nothing plays (the media card says so already).
         addView(row().apply {
+            dockPlayer = this
             gravity = Gravity.CENTER_VERTICAL
             background = pressable(GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(if (night) 0xFF1C2028.toInt() else Color.WHITE) }, 18)
             setPadding(dp(3), 0, dp(4), 0)
@@ -2594,7 +2601,8 @@ class HomeActivity : Activity() {
                 RadioMotion.pressScale(this, .97f)
             }, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(6) })
         }, LinearLayout.LayoutParams(-1, dp(86)))
-        addView(caps("Récents  ›", text), wrap().apply { topMargin = dp(9); marginStart = dp(1) })
+        recentTitle = caps("Récents  ›", text)
+        addView(recentTitle, wrap().apply { topMargin = dp(9); marginStart = dp(1) })
         recentGrid = column()
         addView(recentGrid, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(5) })
         // The small player at the foot, as in the reference: a tap opens the large one.
@@ -3137,7 +3145,9 @@ class HomeActivity : Activity() {
             val minutes = Duration.between(LocalDateTime.now(), it.dateTime).toMinutes()
             // On the road (guided or moving), the prayer pill offers the nearest mosque: one tap searches it.
             val driving = NavWatch.nav.value != null || (gps.snapshot().speed.kmh ?: 0) >= TripMeter.MOVING_KMH
-            islandPrayer = if (minutes in 0..(if (driving) 20 else 15)) "${it.prayer.label} " +
+            // The next prayer is always at the foot of the screen: the island repeats it only on the road, with the
+            // nearest mosque one tap away.
+            islandPrayer = if (driving && minutes in 0..20) "${it.prayer.label} " +
                 (if (minutes <= 0) "maintenant" else "dans $minutes min") + (if (driving) " · Mosquée ›" else "") else null
             when {
                 minutes <= 0 -> "maintenant"
@@ -3642,6 +3652,7 @@ class HomeActivity : Activity() {
         playButton.contentDescription = if (state.playing) "Pause" else "Lecture"
         if (::dockTitle.isInitialized) {
             dockTitle.text = if (hasMedia) state.title ?: appLabel(state.source) else "Rien en lecture"
+            dockPlayer?.visibility = if (hasMedia) View.VISIBLE else View.GONE
             if (art != null) {
                 dockArt.imageTintList = null
                 dockArt.setPadding(0, 0, 0, 0)
@@ -3990,10 +4001,9 @@ class HomeActivity : Activity() {
             }
         }
         section(if (studio) "Au milieu de l’accueil" else "À droite de l’accueil")
-        pick(listOf(MAP_PLACE_MAP, MAP_PLACE_WIDGET, MAP_PLACE_FAVOURITES),
-            if (mapWidget()) MAP_PLACE_WIDGET else if (mapOnHome()) MAP_PLACE_MAP else MAP_PLACE_FAVOURITES,
-            { when (it) { MAP_PLACE_WIDGET -> "Widget Maps (essai)"; MAP_PLACE_FAVOURITES -> "Favoris"; else -> "Carte" } }, { null }) {
-            prefs.edit().putBoolean(MAP_ON_HOME, it != MAP_PLACE_FAVOURITES).putBoolean(MAP_WIDGET, it == MAP_PLACE_WIDGET).apply()
+        pick(listOf(MAP_PLACE_MAP, MAP_PLACE_FAVOURITES), if (mapOnHome()) MAP_PLACE_MAP else MAP_PLACE_FAVOURITES,
+            { if (it == MAP_PLACE_FAVOURITES) "Favoris" else "Carte" }, { null }) {
+            prefs.edit().putBoolean(MAP_ON_HOME, it != MAP_PLACE_FAVOURITES).apply()
         }
         section("Couleur du tableau de bord")
         addView(accentPicker(), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
@@ -4059,15 +4069,6 @@ class HomeActivity : Activity() {
                 prefs.edit().putBoolean(NavBubble.ENABLED, !bubbleOn).apply()
                 showSettings()
             }
-        }
-        setting("Diagnostic du guidage", "Ce que la notification de Maps donne à Incar Drive (textes et couleurs), à photographier pendant un trajet", "Voir") {
-            val dump = NavWatch.lastDump.ifEmpty { "Aucune notification de guidage lue pour l’instant. Lance un trajet dans Maps, puis reviens ici." }
-            AlertDialog.Builder(this@HomeActivity)
-                .setTitle("Diagnostic du guidage")
-                .setMessage(dump)
-                .setPositiveButton("Fermer", null)
-                .show()
-                .findViewById<TextView>(android.R.id.message)?.apply { textSize = 11f; setTextIsSelectable(true) }
         }
         section("Carte")
         val googleMap = OwnMap.useGoogle(this@HomeActivity)
@@ -4197,11 +4198,8 @@ class HomeActivity : Activity() {
      */
     private fun safeStart() {
         if (!CrashGuard.crashedEarly(this)) return
-        val hadWidget = prefs.getBoolean(MAP_WIDGET, false)
-        prefs.edit().putBoolean(MAP_WIDGET, false).apply()
         handler.postDelayed({
-            Toast.makeText(this, "Incar Drive s’était arrêté" + (if (hadWidget) " : carte remise à la place du widget" else "") +
-                ". L’erreur est dans Réglages › Système.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Incar Drive s’était arrêté. L’erreur est dans Réglages › Système.", Toast.LENGTH_LONG).show()
         }, 1_500)
     }
 
@@ -4249,6 +4247,16 @@ class HomeActivity : Activity() {
             startSafely(Intent(Settings.ACTION_SETTINGS))
         }
         setting("Réglages Incarlink", "L’appli de réglages du fabricant", "›") { openOemSettings() }
+        section("Diagnostic")
+        setting("Diagnostic du guidage", "Ce que la notification de Maps donne à Incar Drive (textes et couleurs), à photographier pendant un trajet", "Voir") {
+            val dump = NavWatch.lastDump.ifEmpty { "Aucune notification de guidage lue pour l’instant. Lance un trajet dans Maps, puis reviens ici." }
+            AlertDialog.Builder(this@HomeActivity)
+                .setTitle("Diagnostic du guidage")
+                .setMessage(dump)
+                .setPositiveButton("Fermer", null)
+                .show()
+                .findViewById<TextView>(android.R.id.message)?.apply { textSize = 11f; setTextIsSelectable(true) }
+        }
     }
 
     /**
@@ -4373,9 +4381,7 @@ class HomeActivity : Activity() {
         const val SOUND_PROFILE = "sound_profile"
         const val MY_PLACES = "my_places"
         const val MAP_ON_HOME = "map_on_home"
-        const val MAP_WIDGET = "map_widget"
         const val MAP_PLACE_MAP = "map"
-        const val MAP_PLACE_WIDGET = "widget"
         const val MAP_PLACE_FAVOURITES = "favourites"
         private var reopenSettings = false
         private var settingsTab = 0
