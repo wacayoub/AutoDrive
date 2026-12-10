@@ -1,8 +1,11 @@
-Incar Drive 1.0.57 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.58 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
 **Changements**
+- Fenêtres (mise à jour, choix, diagnostics) : elles prennent les couleurs d’Incar Drive, blanches le jour et bleu nuit la nuit, avec des coins arrondis. Avant, la fenêtre de mise à jour était grise avec un texte blanc peu lisible.
+
+Comprend aussi la 1.0.57 :
 - Position : si Incar Drive n’a pas l’autorisation (après une réinstallation par exemple), Android la demande tout seul au démarrage ; choisis « Lorsque l’application est utilisée ». Avant, il fallait toucher la carte de la route, et la vitesse restait « — ».
 - Carte : en attendant le GPS, elle montre la dernière position connue (ou ta ville) au lieu d’un écran vide « En attente du GPS ». Une étiquette le dit, et la vraie position la remplace dès qu’elle arrive.
 - Styles Studio et Cabine : « Toucher pour activer le GPS » s’affiche dans une pastille sous la vitesse, et plus par-dessus la voiture.

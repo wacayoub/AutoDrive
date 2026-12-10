@@ -5,5 +5,17 @@
         <item name="android:windowBackground">@color/home_background_bottom</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:alertDialogTheme">@style/IncarDriveDialog</item>
     </style>
+    <!-- Dialogs (updates, choices) in Incar Drive's colours, light or dark with the app's own Jour / Nuit. -->
+    <style name="IncarDriveDialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/home_dialog</item>
+        <item name="android:colorBackground">@color/home_sheet</item>
+        <item name="android:textColorPrimary">@color/home_text</item>
+        <item name="android:textColorSecondary">@color/home_muted</item>
+        <item name="android:textColor">@color/home_text</item>
+        <item name="android:colorAccent">@color/home_dialog_button</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+
 </resources>
