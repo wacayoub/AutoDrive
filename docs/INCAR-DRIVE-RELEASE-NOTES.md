@@ -1,9 +1,13 @@
-Incar Drive 1.0.55 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.56 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
 **Changements**
-- Démarrage plus sûr : si Incar Drive s’arrête dans la minute qui suit son ouverture, il redémarre sans le widget à la place de la carte (la carte revient) ; si ça recommence, il repasse aussi au style Classique. Un message le dit.
+- Après un arrêt d’Incar Drive, le style choisi n’est plus changé : plus de retour automatique au Classique. Seul le widget à la place de la carte est retiré, et l’erreur reste dans Réglages › Système.
+- Si l’écran était repassé au Classique avec la 1.0.55 : Réglages › Écran › Style de l’écran › Cabine.
+
+Comprend aussi la 1.0.55 :
+- Démarrage plus sûr : si Incar Drive s’arrête dans la minute qui suit son ouverture, il redémarre sans le widget à la place de la carte (la carte revient) . Un message le dit.
 - Réglages › Système › Dernière erreur : l’erreur qui a arrêté Incar Drive s’y affiche. Prends-la en photo et envoie-la pour qu’elle soit corrigée.
 - Widgets : un widget qui ne peut pas s’afficher (ou qui plante en se dessinant) reste vide au lieu d’arrêter l’accueil.
 

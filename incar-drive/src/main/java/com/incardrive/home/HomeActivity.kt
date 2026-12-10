@@ -4148,21 +4148,16 @@ class HomeActivity : Activity() {
     }
 
     /**
-     * The previous start crashed within a minute: start without the widget in the map's place; after a second such
-     * crash in a row, in the Classique style too. The driver is told, and the error waits in Réglages › Système.
+     * The previous start crashed within a minute: start without the widget in the map's place (the style chosen stays
+     * as it is). The driver is told, and the error waits in Réglages › Système.
      */
     private fun safeStart() {
-        if (!CrashGuard.crashedEarly(this)) {
-            handler.postDelayed({ prefs.edit().putInt(CRASH_STREAK, 0).apply() }, 60_000)
-            return
-        }
-        val streak = prefs.getInt(CRASH_STREAK, 0) + 1
-        prefs.edit().putInt(CRASH_STREAK, streak).putBoolean(MAP_WIDGET, false)
-            .apply { if (streak >= 2) putString(LOOK, CLASSIC) }.apply()
-        handler.postDelayed({ prefs.edit().putInt(CRASH_STREAK, 0).apply() }, 60_000)
+        if (!CrashGuard.crashedEarly(this)) return
+        val hadWidget = prefs.getBoolean(MAP_WIDGET, false)
+        prefs.edit().putBoolean(MAP_WIDGET, false).apply()
         handler.postDelayed({
-            Toast.makeText(this, "Incar Drive s’était arrêté : " + (if (streak >= 2) "style Classique et carte remis"
-                else "carte remise à la place du widget") + ". L’erreur est dans Réglages › Système.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Incar Drive s’était arrêté" + (if (hadWidget) " : carte remise à la place du widget" else "") +
+                ". L’erreur est dans Réglages › Système.", Toast.LENGTH_LONG).show()
         }, 1_500)
     }
 
@@ -4359,7 +4354,6 @@ class HomeActivity : Activity() {
         const val CABIN_BACK = "cabin_back"
         const val INVERT_TURNS = "invert_turns"
         const val CABIN_DARK = "cabin_dark"
-        const val CRASH_STREAK = "crash_streak"
         const val RECENT_DESTINATIONS = "recent_destinations"
         const val TRIP_GUIDED_AT = "trip_guided_at"
         const val TRIP_OFFERED = "trip_offered"
