@@ -3720,15 +3720,26 @@ class RadioActivity : ComponentActivity() {
      */
     private fun offerSnrtLive(station: RadioStation) {
         val page = station.url.takeIf { it.startsWith("https://snrtlive.ma/") } ?: "https://snrtlive.ma/fr"
+        val app = SnrtLiveApp.launch(this)
         AlertDialog.Builder(this).setTitle(station.name)
             .setMessage("La SNRT bloque pour l’instant la lecture de ses radios en dehors de son lecteur officiel. " +
-                "Tu peux l’écouter sur SNRT Live, ou réessayer plus tard ici.")
-            .setNegativeButton("Annuler", null)
-            .setNeutralButton("Réessayer") { _, _ -> select(station) }
+                (if (app != null) "Tu peux l’écouter dans l’application SNRT Live" else "Tu peux l’écouter sur SNRT Live") +
+                ", ou réessayer plus tard ici.\n\nPour la faire jouer ici comme Luxe Radio, touche « Vérifier SNRT Live » " +
+                "et envoie une photo du résultat.")
+            .setNegativeButton("Réessayer") { _, _ -> select(station) }
+            .setNeutralButton("Vérifier SNRT Live") { _, _ -> showSnrtProbe() }
             .setPositiveButton("Ouvrir SNRT Live") { _, _ ->
-                runCatching { startActivity(Intent(Intent.ACTION_VIEW, page.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                val opened = app != null && runCatching { startActivity(app) }.isSuccess
+                if (!opened) runCatching { startActivity(Intent(Intent.ACTION_VIEW, page.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)) }
                     .onFailure { Toast.makeText(this, "Navigateur indisponible", Toast.LENGTH_SHORT).show() }
             }.show().apply { window?.setBackgroundDrawableResource(R.drawable.radio_dialog) }
+    }
+
+    /** What the official SNRT Live app offers a car, to photograph: the radios can then be played through it. */
+    private fun showSnrtProbe() {
+        val dialog = AlertDialog.Builder(this).setTitle("SNRT Live").setMessage("Vérification…")
+            .setPositiveButton("Fermer", null).show().apply { window?.setBackgroundDrawableResource(R.drawable.radio_dialog) }
+        SnrtLiveApp.probe(this) { text -> if (dialog.isShowing) dialog.setMessage(text) }
     }
 
     private fun offerLuxeSetup(install: Boolean) {

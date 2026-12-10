@@ -16,6 +16,8 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <queries>
         <package android:name="app.luxeradio.ma" />
+        <!-- The official SNRT Live app: opened for the SNRT radios, and checked for a car media service. -->
+        <package android:name="ma.snrt.live" />
         <!-- The Incar Drive home screen, which may start the radio (same signing key). -->
         <package android:name="com.incardrive.home" />
         <!-- The Incarlink's own firmware apps, to recognise the head unit. -->
