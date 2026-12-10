@@ -276,6 +276,11 @@ class HomeActivity : Activity() {
         }
         gps.onFix = { fix, kmh ->
             info.usePosition(fix.latitude, fix.longitude)
+            if (mapGuess) { mapGuess = false; ownMap.street(null) }
+            if (System.currentTimeMillis() - lastPositionSave > 60_000) {
+                lastPositionSave = System.currentTimeMillis()
+                prefs.edit().putString(LAST_POSITION, String.format(Locale.US, "%.5f,%.5f", fix.latitude, fix.longitude)).apply()
+            }
             ownMap.position(fix.latitude, fix.longitude, fix.bearing.takeIf { fix.hasBearing() && (kmh ?: 0) >= 5 }, kmh)
             followRoad(fix, kmh)
             trip.accept(System.currentTimeMillis(), fix.latitude, fix.longitude, fix.accuracy.takeIf { fix.hasAccuracy() }, kmh)
@@ -454,6 +459,16 @@ class HomeActivity : Activity() {
         DriveWatch.start(this)
         // Weather where the car is, from the last known position until the GPS answers; the chosen city otherwise.
         currentPosition()?.split(',')?.let { (lat, lon) -> info.usePosition(lat.toDouble(), lon.toDouble()) }
+        showMapGuess()
+        // No position allowed (a fresh install, or after the app's data was cleared): ask once per start, after the
+        // welcome, rather than waiting for a tap on the road card.
+        if (!gps.permitted() && !askedLocation) {
+            askedLocation = true
+            handler.postDelayed({
+                if (!gps.permitted() && !isFinishing) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION), 1)
+            }, 2_500)
+        }
         val tasks = MainScope()
         scope = tasks
         tasks.launch { info.city.collect { city -> info.refreshWeather(city) } }
@@ -1379,8 +1394,18 @@ class HomeActivity : Activity() {
         addView(cameraBadge, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
         // Over the road's dark band the trip line is light in both themes.
         // The trip summary is the first line of the card's foot, under the road's line.
-        speedStatus = label("", 12, text, 700).apply { gravity = Gravity.CENTER; visibility = View.INVISIBLE }
-        addView(speedStatus, FrameLayout.LayoutParams(-1, dp(24), Gravity.BOTTOM).apply { bottomMargin = dp(if (studio) 4 else DRIVE_FOOTER - 31) })
+        speedStatus = label("", 12, text, 700).apply {
+            gravity = Gravity.CENTER
+            visibility = View.INVISIBLE
+            if (studio) {
+                // Studio and Cabine: in a pill under the speed, clear of the car drawn at the card's foot.
+                setPadding(dp(10), 0, dp(10), 0)
+                background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(tint(studioCard, 0xE6)) }
+            }
+        }
+        addView(speedStatus, if (studio) FrameLayout.LayoutParams(-2, dp(24), Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+            .apply { topMargin = dp(72) }
+            else FrameLayout.LayoutParams(-1, dp(24), Gravity.BOTTOM).apply { bottomMargin = dp(DRIVE_FOOTER - 31) })
         addView(mapsCard().apply { if (studio) visibility = View.GONE }, FrameLayout.LayoutParams(-1, dp(DRIVE_FOOTER), Gravity.BOTTOM))
         contentDescription = "Vitesse et trajet"
         setOnClickListener {
@@ -1839,6 +1864,25 @@ class HomeActivity : Activity() {
                 }
             }
             .show()
+    }
+
+    private var askedLocation = false
+    private var lastPositionSave = 0L
+    /** The map shows a remembered place (no fix yet); the first fix replaces it. */
+    private var mapGuess = false
+
+    /**
+     * Until the GPS answers, the map is centred on the device's last known fix, else the last position Incar Drive
+     * saw, else the chosen city, instead of an empty « En attente du GPS ». The street chip says it is not live.
+     */
+    private fun showMapGuess() {
+        if (gps.snapshot().speed.kmh != null) return
+        val spot = (currentPosition() ?: prefs.getString(LAST_POSITION, null))?.split(',')
+            ?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 2 }?.let { it[0] to it[1] }
+            ?: info.city.value.let { it.latitude to it.longitude }
+        ownMap.position(spot.first, spot.second, null, null)
+        mapGuess = true
+        ownMap.street(if (gps.permitted()) "Dernière position connue" else "Position non autorisée")
     }
 
     /** The freshest last known fix of the device, as « latitude,longitude ». */
@@ -4354,6 +4398,7 @@ class HomeActivity : Activity() {
         const val CABIN_BACK = "cabin_back"
         const val INVERT_TURNS = "invert_turns"
         const val CABIN_DARK = "cabin_dark"
+        const val LAST_POSITION = "last_position"
         const val RECENT_DESTINATIONS = "recent_destinations"
         const val TRIP_GUIDED_AT = "trip_guided_at"
         const val TRIP_OFFERED = "trip_offered"
