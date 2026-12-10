@@ -114,6 +114,8 @@ internal class PlaybackService : MediaLibraryService() {
     }
     private var carQueue: List<RadioStation>? = null
     private lateinit var sessionPlayer: RadioSessionPlayer
+    private lateinit var snrtWeb: SnrtWebPlayer
+    private var snrtFocusOff = false
     private lateinit var floating: FloatingPlayer
     private lateinit var artwork: RadioArtwork
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -282,7 +284,14 @@ internal class PlaybackService : MediaLibraryService() {
         })
         radioPreferences.registerOnSharedPreferenceChangeListener(preferenceListener)
         applySoundProfile()
-        sessionPlayer = RadioSessionPlayer(engine, { stationQueue().size > 1 }, ::changeStation)
+        snrtWeb = SnrtWebPlayer(this) { sessionPlayer.refreshSnrt() }
+        sessionPlayer = RadioSessionPlayer(engine, { stationQueue().size > 1 }, ::changeStation) { snrtWeb.state }
+        engine.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                        Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_TIMELINE_CHANGED)) syncSnrt()
+            }
+        })
         floating = FloatingPlayer(this, radioPreferences,
             onPrevious = { changeStation(-1) },
             onToggle = { if (engine.playWhenReady) sessionPlayer.pause() else sessionPlayer.play() },
@@ -484,6 +493,28 @@ internal class PlaybackService : MediaLibraryService() {
         if (luxeState == LuxeRadio.State.IDLE && !radioPreferences.getBoolean(LUXE_STARTED, false)) return
         radioPreferences.edit().putBoolean(LUXE_STARTED, false).apply()
         luxe.stop()
+    }
+
+    /**
+     * SNRT national radios play in their official web player (SnrtWebPlayer): the engine keeps the station as its
+     * item, never fetches the refused stream, and its play / pause drives the web player.
+     */
+    private fun syncSnrt() {
+        val page = SnrtWebPlayer.pageOf(engine.currentMediaItem?.mediaId)
+        // The web page holds the audio focus itself; the idle engine must not take it back or pause on losing it.
+        if (snrtFocusOff != (page != null)) {
+            snrtFocusOff = page != null
+            engine.setAudioAttributes(engine.audioAttributes, page == null)
+        }
+        if (page == null) {
+            if (snrtWeb.state != SnrtWebPlayer.State.IDLE) snrtWeb.stop()
+            return
+        }
+        if (engine.playbackState != Player.STATE_IDLE || engine.playerError != null) engine.stop()
+        if (engine.playWhenReady) {
+            if (snrtWeb.state != SnrtWebPlayer.State.FAILED || engine.playerError == null) snrtWeb.play(page)
+        } else snrtWeb.pause()
+        sessionPlayer.refreshSnrt()
     }
 
     private fun lastStationId(): String? = radioPreferences.getString("last_station", null)
@@ -808,6 +839,7 @@ internal class PlaybackService : MediaLibraryService() {
         scope.cancel()
         artwork.close()
         luxe.close()
+        snrtWeb.stop()
         session?.let {
             engine.removeListener(recoveryListener)
             it.player.release()
