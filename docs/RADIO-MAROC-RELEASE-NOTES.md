@@ -1,3 +1,5 @@
+Radios SNRT (Radio Nationale, Chaîne Inter, Amazighe, Mohammed VI, régionales) : la SNRT bloque en ce moment la lecture de ses radios en dehors de son lecteur officiel. L’application ne tourne plus en boucle sur « Connexion au flux… » : elle affiche « SNRT refuse la lecture ici » et, d’un toucher, propose d’ouvrir SNRT Live ou de réessayer plus tard.
+
 Déplacer une station : appuie longuement sur une station, puis glisse-la à sa nouvelle place dans la liste et lâche. Ça marche dans Favoris (l’ordre des présélections et des boutons du volant), et dans Maroc et Coran, qui passent alors en tri « Mon ordre ». Dans les autres onglets, l’appui long ajoute ou retire toujours le favori.
 
 La bulle flottante de la radio est désactivée par défaut, y compris si elle était activée : la barre du bas d’Incar Drive (1.0.42 et suivantes) montre déjà la station avec lecture/pause et suivant au-dessus des autres applis. Pour la retrouver : Réglages de la radio › Mini-lecteur › Bulle flottante.

@@ -754,6 +754,11 @@ internal class PlaybackService : MediaLibraryService() {
             engine.prepare()
             return
         }
+        // The SNRT refusing its streams outside its own player (403) is not an outage: no endless retries, the screen
+        // offers SNRT Live instead.
+        if (Stations.snrt.any { it.url == engine.currentMediaItem?.mediaId } &&
+            (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode in
+            setOf(401, 403)) return
         // Outages are resumed by the network callback once Android reports a usable connection again.
         if (networkUnavailable || !isRetryable(error.errorCode) || retryAttempt >= RETRY_MAX_ATTEMPTS) return
         val delayMs = (RETRY_FIRST_DELAY_MS shl retryAttempt.coerceAtMost(4)).coerceAtMost(RETRY_MAX_DELAY_MS)

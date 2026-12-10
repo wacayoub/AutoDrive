@@ -27,7 +27,7 @@ internal class SnrtAccess {
                 for (value in uri.getQueryParameters(name)) appendQueryParameter(name, value)
             }
         }.build()
-        val grant = grants.get(scope)?.takeIf { it.expiresAt > now + 20 } ?: fetch(unsigned, scope, now).also {
+        val grant = grants.get(scope)?.takeIf { it.expiresAt > now + 20 } ?: (fetch(unsigned, scope, now) ?: return unsigned).also {
             grants.put(scope, it)
         }
         return unsigned.buildUpon()
@@ -37,7 +37,8 @@ internal class SnrtAccess {
             .build()
     }
 
-    private fun fetch(playlist: Uri, scope: String, now: Long): Grant {
+    /** Null when the SNRT refuses access: the playlist is then asked for as is, and its own refusal is shown. */
+    private fun fetch(playlist: Uri, scope: String, now: Long): Grant? {
         val endpoint = Uri.parse("https://token.easybroadcast.io/all").buildUpon()
             .appendQueryParameter("url", playlist.toString()).build()
         val connection = URL(endpoint.toString()).openConnection() as HttpURLConnection
@@ -46,7 +47,9 @@ internal class SnrtAccess {
             connection.connectTimeout = 4_000
             connection.readTimeout = 4_000
             connection.setRequestProperty("User-Agent", "RadioMarocCoran")
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IOException("Autorisation SNRT indisponible")
+            val code = connection.responseCode
+            if (code == HttpURLConnection.HTTP_FORBIDDEN || code == HttpURLConnection.HTTP_UNAUTHORIZED) return null
+            if (code != HttpURLConnection.HTTP_OK) throw IOException("Autorisation SNRT indisponible")
             val body = connection.inputStream.use { it.readUpTo(4097) }
             if (body.size > 4096) throw IOException("Réponse SNRT trop volumineuse")
             return parseGrant(body.toString(Charsets.UTF_8), scope, now)

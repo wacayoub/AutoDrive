@@ -2159,6 +2159,13 @@ class RadioActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
+            // « toucher pour SNRT Live » is a promise: the line itself opens the choice.
+            setOnClickListener {
+                val player = controller ?: return@setOnClickListener
+                val current = findStation(player.currentMediaItem?.mediaId)
+                if (current != null && current in Stations.snrt &&
+                    player.playerError?.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) offerSnrtLive(current)
+            }
         }
         return row().apply {
             gravity = Gravity.CENTER
@@ -3403,6 +3410,8 @@ class RadioActivity : ComponentActivity() {
             waitingForNetwork && !playing ->
                 if (player.sessionExtras.getBoolean(PlaybackService.NETWORK_UNAVAILABLE)) "Connexion perdue · reprise automatique"
                 else "Flux interrompu · reprise automatique"
+            player.playerError?.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && station in Stations.snrt ->
+                "SNRT refuse la lecture ici · toucher pour SNRT Live"
             player.playerError != null && station in Stations.snrt -> "Flux SNRT inaccessible · réessayer"
             player.playerError?.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "Source inaccessible · réessayer"
             player.playerError != null -> "Flux indisponible · réessayer"
@@ -3687,6 +3696,11 @@ class RadioActivity : ComponentActivity() {
             return
         }
         val current = findStation(player.currentMediaItem?.mediaId)
+        if (current != null && current in Stations.snrt &&
+            player.playerError?.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
+            offerSnrtLive(current)
+            return
+        }
         val playable = player.playerError == null && player.playbackState != Player.STATE_ENDED
         when {
             (playable || waitingForNetwork(player)) && player.playWhenReady -> player.pause()
@@ -3698,6 +3712,23 @@ class RadioActivity : ComponentActivity() {
     private fun luxeState(): LuxeRadio.State {
         val value = controller?.sessionExtras?.getString(PlaybackService.LUXE_STATE)
         return LuxeRadio.State.entries.firstOrNull { it.name == value } ?: LuxeRadio.State.IDLE
+    }
+
+    /**
+     * The SNRT's CDN now refuses its radio streams outside its own player (HTTP 403 on the access token). The app does
+     * not imitate that player: it says so and opens the official SNRT Live page for the station.
+     */
+    private fun offerSnrtLive(station: RadioStation) {
+        val page = station.url.takeIf { it.startsWith("https://snrtlive.ma/") } ?: "https://snrtlive.ma/fr"
+        AlertDialog.Builder(this).setTitle(station.name)
+            .setMessage("La SNRT bloque pour l’instant la lecture de ses radios en dehors de son lecteur officiel. " +
+                "Tu peux l’écouter sur SNRT Live, ou réessayer plus tard ici.")
+            .setNegativeButton("Annuler", null)
+            .setNeutralButton("Réessayer") { _, _ -> select(station) }
+            .setPositiveButton("Ouvrir SNRT Live") { _, _ ->
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, page.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                    .onFailure { Toast.makeText(this, "Navigateur indisponible", Toast.LENGTH_SHORT).show() }
+            }.show().apply { window?.setBackgroundDrawableResource(R.drawable.radio_dialog) }
     }
 
     private fun offerLuxeSetup(install: Boolean) {
