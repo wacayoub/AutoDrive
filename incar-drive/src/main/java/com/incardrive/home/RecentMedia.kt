@@ -39,9 +39,11 @@ internal class RecentMedia(context: Context) {
         val look = fingerprint(artwork)
         val wanted = Item(source, title, "", look, mediaId.orEmpty())
         val existing = items.firstOrNull { same(it, wanted) }
-        if (existing != null && items.first() == existing) return false
+        // Its cover file lost (cleared storage, an older version): saved again even when it is already first.
+        val lost = existing != null && !File(folder, existing.file).exists()
+        if (existing != null && items.first() == existing && !lost) return false
         // A new cover for the same thing (another programme's picture, another track under one id): saved again.
-        val fresh = existing == null || existing.look != look
+        val fresh = existing == null || existing.look != look || lost
         val file = existing?.file?.takeIf { !fresh } ?: "cover_${System.currentTimeMillis()}.png"
         if (fresh) runCatching {
             val small = Bitmap.createScaledBitmap(artwork, SIZE, SIZE, true)

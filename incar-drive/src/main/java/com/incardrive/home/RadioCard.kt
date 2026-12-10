@@ -28,6 +28,8 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
     /** Cabine: back to its tabs (Accueil, Radio, Lecteur, Applis) while the radio keeps playing; null elsewhere. */
     var tabs: (() -> Unit)? = null
     private var recentGrid: LinearLayout? = null
+    /** Cabine: the last radios fill the card between the station and the keys. */
+    var showRecents = false
     private var onAir: String? = null
     private lateinit var logo: ImageView
     private lateinit var name: TextView
@@ -100,7 +102,11 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
                     }, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(6) })
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10); topMargin = dp(4) })
             })
-            addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
+            val grid = column().takeIf { showRecents }
+            recentGrid = grid
+            addView(grid ?: View(context), LinearLayout.LayoutParams(-1, 0, 1f).apply {
+                if (grid != null) { topMargin = dp(10); bottomMargin = dp(10) }
+            })
             addView(row().apply {
                 stripRow = this
                 gravity = Gravity.CENTER_VERTICAL
@@ -266,6 +272,8 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
         val grid = recentGrid ?: return
         grid.removeAllViews()
         val items = recents().take(6)
+        // No radio heard yet: no squares.
+        grid.visibility = if (items.isEmpty()) View.INVISIBLE else View.VISIBLE
         (0 until 6).chunked(3).forEachIndexed { line, indexes ->
             grid.addView(home.row().apply {
                 indexes.forEachIndexed { column, index ->
@@ -298,6 +306,8 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
                                 RadioMotion.pressScale(this, .92f)
                             }
                         }, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+                        // A place not yet used stays empty, keeping the others where they are.
+                        if (showRecents && item == null) visibility = View.INVISIBLE
                     }, LinearLayout.LayoutParams(0, -1, 1f).apply { if (column < 2) marginEnd = home.dp(6) })
                 }
             }, LinearLayout.LayoutParams(-1, 0, 1f).apply { if (line > 0) topMargin = home.dp(6) })

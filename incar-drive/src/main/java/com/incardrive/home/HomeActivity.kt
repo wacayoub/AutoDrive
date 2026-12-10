@@ -708,7 +708,7 @@ class HomeActivity : Activity() {
         val backdrop = skyBackdrop()
         val content = column().apply {
             addView(topBar(), LinearLayout.LayoutParams(-1, dp(if (cabin) 26 else if (studio) 30 else 54)))
-            pager = SwipePager(context) { page -> markDots(page); renderTurnIsland(); renderSuggestions() }.apply {
+            pager = SwipePager(context) { page -> markDots(page); renderTurnIsland(); renderSuggestions(); renderDockPlayer() }.apply {
                 clipChildren = true
                 addPage(row().apply {
                     gravity = Gravity.FILL
@@ -1086,7 +1086,15 @@ class HomeActivity : Activity() {
             browse = { pickingStation = true; renderMedia(); showCabinPage(CABIN_RADIO) }
             tabs = { radioAside = true; renderMedia(); showCabinPage(CABIN_HOME) }
         }
+        // Cabine: the last radios as logos in the radio card, one tap to play one again.
+        if (cabin && CABIN_CLASSIC_MEDIA) radioCard.apply {
+            showRecents = true
+            recents = { recent.items.filter { it.source == RADIO_PACKAGE } }
+            cover = { recent.cover(it) }
+            playRecent = { item -> mediaResume.play(item.source, media.live(), item.mediaId) }
+        }
         radioBody = radioCard.view().apply { visibility = View.GONE }
+        if (cabin && CABIN_CLASSIC_MEDIA) radioCard.renderRecents()
         mediaBody = column()
         return FrameLayout(this).apply {
             background = pressable(LayerDrawable(arrayOf(glass(), mediaWash)))
@@ -1952,6 +1960,16 @@ class HomeActivity : Activity() {
     private lateinit var dockArt: ImageView
     private lateinit var dockTitle: TextView
     private var dockPlayer: View? = null
+    private var dockHasMedia = false
+
+    /**
+     * The dock's small player, only while something plays and the media card is out of sight (second page, or a
+     * panel open): on the home page the card already shows it.
+     */
+    private fun renderDockPlayer() {
+        val cardInView = shownPage == Page.HOME && (!::pager.isInitialized || pager.page == 0)
+        dockPlayer?.visibility = if (dockHasMedia && !cardInView) View.VISIBLE else View.GONE
+    }
     private lateinit var dockPlay: ImageButton
 
     /**
@@ -3608,6 +3626,13 @@ class HomeActivity : Activity() {
                 mediaSubtitle.text = state.subtitle.orEmpty()
             }
         }
+        if (cabin && classicMedia) {
+            val source = state.source
+            val title = state.title
+            val artwork = state.artwork
+            if (hasMedia && source != null && title != null && artwork != null &&
+                recent.add(source, recentName(state, title), artwork, state.mediaId)) radioCard.renderRecents()
+        }
         if (studio && !classicMedia) {
             // Studio: the controls stay at the card's foot, the green tile always says what one tap does.
             mediaControls.visibility = View.VISIBLE
@@ -3652,7 +3677,8 @@ class HomeActivity : Activity() {
         playButton.contentDescription = if (state.playing) "Pause" else "Lecture"
         if (::dockTitle.isInitialized) {
             dockTitle.text = if (hasMedia) state.title ?: appLabel(state.source) else "Rien en lecture"
-            dockPlayer?.visibility = if (hasMedia) View.VISIBLE else View.GONE
+            dockHasMedia = hasMedia
+            renderDockPlayer()
             if (art != null) {
                 dockArt.imageTintList = null
                 dockArt.setPadding(0, 0, 0, 0)
@@ -3820,12 +3846,14 @@ class HomeActivity : Activity() {
         shownPage = page
         renderTurnIsland()
         markDock(page)
+        renderDockPlayer()
     }
 
     internal fun closePanel() {
         if (!::panelHost.isInitialized) return
         markDock(Page.HOME)
         shownPage = Page.HOME
+        renderDockPlayer()
         tripValues = null
         if (::updatesUi.isInitialized) updatesUi.observe(null)
         // Cabine keeps its greeting hidden: the speed has that corner.

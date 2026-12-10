@@ -1,8 +1,13 @@
-Incar Drive 1.0.59 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.60 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
-**Changements** (grand ménage de l’accueil)
+**Changements** (style Cabine)
+- Carte radio : tes dernières radios s’affichent en logos entre la station et les touches, la station en cours entourée en vert. Un toucher en relance une. Avant, cet espace était vide.
+- Barre du bas : le petit lecteur n’apparaît plus sur l’accueil, où la carte Média montre déjà ce qui joue. Il revient sur la deuxième page et quand un panneau est ouvert (applis, réglages, trajet…).
+- Correction : une radio dont le logo enregistré avait été perdu affichait ses initiales (« ME », « HI ») ; le logo est enregistré de nouveau à la prochaine écoute.
+
+Comprend aussi la 1.0.59 (grand ménage de l’accueil) :
 - Barre du bas (styles Studio et Cabine) : le petit lecteur n’apparaît plus quand rien ne joue. La carte Média le dit déjà ; il revient dès qu’une radio ou une vidéo joue.
 - Prière : la pastille du haut ne répète plus la prochaine prière, déjà affichée en bas à droite. Elle ne s’affiche qu’en roulant, dans les 20 minutes avant la prière, avec la mosquée la plus proche à un toucher.
 - Média : la rangée « Récents » reste cachée tant que rien n’a été écouté, au lieu de cases vides.
