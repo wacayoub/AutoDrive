@@ -33,7 +33,7 @@ class MediaTestActivity : Activity() {
     private val tracks get() = when (profile) {
         "ytmusic" -> listOf(Track("Chanson A", "Artiste YT Music", 214, 0xFFE53935.toInt()), Track("Chanson B", "Artiste YT Music", 187, 0xFF8E24AA.toInt()))
         "spotify" -> listOf(Track("Titre Spotify 1", "Artiste Spotify", 201, 0xFF1DB954.toInt()), Track("Titre Spotify 2", "Artiste Spotify", 243, 0xFF0D47A1.toInt()))
-        else -> listOf(Track("Vidéo de test", "Chaîne YouTube", 612, 0xFFFF0000.toInt()), Track("Deuxième vidéo", "Chaîne YouTube", 95, 0xFF212121.toInt()))
+        else -> listOf(Track("Vidéo de test", "Chaîne YouTube", 612, 0xFFFF0000.toInt()), Track("Deuxième vidéo", "Chaîne YouTube", 3725, 0xFF212121.toInt()))
     }
 
     private val likeName get() = when (profile) {
@@ -55,6 +55,7 @@ class MediaTestActivity : Activity() {
                 override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
                     log("playFromMediaId $mediaId"); index = mediaId?.removePrefix("track-")?.toIntOrNull() ?: 0; position = 0; playing = true; publish()
                 }
+                override fun onSeekTo(pos: Long) { log("seek $pos"); position = pos; publish() }
                 override fun onCustomAction(action: String, extras: Bundle?) { log("custom $action"); liked = !liked; publish() }
             })
             isActive = true
@@ -79,13 +80,15 @@ class MediaTestActivity : Activity() {
             .build())
         val state = PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
-                PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_PLAY_FROM_MEDIA_ID)
+                PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_PLAY_FROM_MEDIA_ID or
+                (if (profile == "youtube") PlaybackState.ACTION_SEEK_TO else 0L))
             .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, position, if (playing) 1f else 0f)
         likeName?.let { state.addCustomAction(PlaybackState.CustomAction.Builder("like", if (liked) "$it ✓" else it, android.R.drawable.star_off).build()) }
         session.setPlaybackState(state.build())
     }
 
-    private fun cover(track: Track): Bitmap = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).also { bitmap ->
+    // YouTube's pictures are wide (16:9), the music apps' covers square.
+    private fun cover(track: Track): Bitmap = Bitmap.createBitmap(if (profile == "youtube") 480 else 300, 300.let { if (profile == "youtube") 270 else it }, Bitmap.Config.ARGB_8888).also { bitmap ->
         val canvas = Canvas(bitmap)
         canvas.drawColor(track.color)
         canvas.drawText(track.title, 20f, 160f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 34f })

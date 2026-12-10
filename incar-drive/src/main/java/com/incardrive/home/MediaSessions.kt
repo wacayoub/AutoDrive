@@ -190,6 +190,24 @@ internal class MediaSessions(context: Context, private val changed: () -> Unit) 
         }.isSuccess
     }
 
+    /** Whether the player lets the home screen move in what plays (YouTube does). */
+    fun seekable(): Boolean = controller?.playbackState?.let { it.actions and PlaybackState.ACTION_SEEK_TO != 0L } == true
+
+    /** Moves to [positionMs] in what plays, within its length. */
+    fun seekTo(positionMs: Long): Boolean {
+        val session = controller ?: return false
+        if (!hasAccess() || !seekable()) return false
+        val duration = session.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        val target = if (duration > 0) positionMs.coerceIn(0, duration) else positionMs.coerceAtLeast(0)
+        return runCatching { session.transportControls.seekTo(target) }.isSuccess
+    }
+
+    /** Back or forward by [deltaMs] from where it plays now. */
+    fun seekBy(deltaMs: Long): Boolean {
+        val now = snapshot().positionMs.takeIf { it >= 0 } ?: return false
+        return seekTo(now + deltaMs)
+    }
+
     fun favorite(action: String): Boolean {
         val session = controller ?: return false
         val item = session.playbackState?.customActions?.firstOrNull { it.action == action } ?: return false

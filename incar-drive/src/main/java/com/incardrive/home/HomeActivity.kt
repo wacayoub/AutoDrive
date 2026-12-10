@@ -530,11 +530,13 @@ class HomeActivity : Activity() {
         if (shownPage == Page.QUICK) quick.show()
         phone.render()
         startTurnSensor()
+        renderProgress()
     }
 
     override fun onPause() {
         stopTurnSensor()
         handler.removeCallbacks(cabinTick)
+        handler.removeCallbacks(progressTick)
         homeInFront = false
         tellRadio(visible = false)
         super.onPause()
@@ -1134,8 +1136,10 @@ class HomeActivity : Activity() {
                     mediaArt = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
                     addView(mediaArt, FrameLayout.LayoutParams(-1, -1))
                 }
+                mediaSquare = art
                 addView(art, LinearLayout.LayoutParams(dp(112), dp(112)))
                 addView(column().apply {
+                    mediaText = this
                     addView(row().apply {
                         mediaApp = caps("Média")
                         addView(mediaApp, LinearLayout.LayoutParams(0, -2, 1f))
@@ -1148,7 +1152,70 @@ class HomeActivity : Activity() {
                     addView(mediaSubtitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14); topMargin = dp(4) })
             })
-            addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
+            // A video's picture (YouTube's 16:9) large between the title and the keys, never cut; empty for a cover.
+            addView(FrameLayout(context).apply {
+                mediaWide = ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    visibility = View.GONE
+                    contentDescription = "Image de la vidéo"
+                }
+                addView(object : FrameLayout(context) {
+                    // As wide as the card allows, in the picture's own proportions.
+                    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                        val art = (mediaWide.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                        val ratio = if (art != null && art.height > 0) art.width.toFloat() / art.height else 16f / 9
+                        val maxW = MeasureSpec.getSize(widthSpec)
+                        val maxH = MeasureSpec.getSize(heightSpec)
+                        var w = maxW
+                        var h = (w / ratio).toInt()
+                        if (maxH in 1 until h) { h = maxH; w = (h * ratio).toInt() }
+                        super.onMeasure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+                    }
+                }.apply {
+                    roundedClip(this, 12)
+                    addView(mediaWide, FrameLayout.LayoutParams(-1, -1))
+                }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8); bottomMargin = dp(6) })
+            // Where it is in a video or a song: the bar (a tap moves there), the times, and 10 s back or forward.
+            mediaProgress = column().apply {
+                visibility = View.GONE
+                mediaBar = MediaTrack(context, tint(text, if (night) 0x33 else 0x1F), accent)
+                addView(FrameLayout(context).apply {
+                    addView(mediaBar, FrameLayout.LayoutParams(-1, dp(4), Gravity.CENTER_VERTICAL))
+                    contentDescription = "Avancer ou reculer dans la lecture"
+                    setOnTouchListener { view, event ->
+                        if (event.action == android.view.MotionEvent.ACTION_UP && view.width > 0) {
+                            val duration = media.snapshot().durationMs
+                            if (duration > 0 && media.seekTo((duration * (event.x / view.width).coerceIn(0f, 1f)).toLong()))
+                                handler.postDelayed({ renderProgress() }, 300)
+                        }
+                        true
+                    }
+                }, LinearLayout.LayoutParams(-1, dp(22)))
+                addView(row().apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    mediaElapsed = label("", 11, muted, 600)
+                    addView(mediaElapsed, LinearLayout.LayoutParams(0, -2, 1f))
+                    fun jump(words: String, delta: Long, description: String) = label(words, 12, text, 700).apply {
+                        gravity = Gravity.CENTER
+                        background = pressable(GradientDrawable().apply {
+                            cornerRadius = dp(10).toFloat()
+                            setColor(getColor(R.color.home_chip))
+                            setStroke(dp(1), getColor(R.color.home_card_border))
+                        }, 10)
+                        contentDescription = description
+                        setOnClickListener { if (media.seekBy(delta)) handler.postDelayed({ renderProgress() }, 300) }
+                    }
+                    mediaJumps = row().apply {
+                        addView(jump("−10 s", -10_000, "Reculer de 10 secondes"), LinearLayout.LayoutParams(dp(54), dp(28)))
+                        addView(jump("+10 s", 10_000, "Avancer de 10 secondes"), LinearLayout.LayoutParams(dp(54), dp(28)).apply { marginStart = dp(8) })
+                    }
+                    addView(mediaJumps, wrap())
+                    mediaTotal = label("", 11, muted, 600).apply { gravity = Gravity.END }
+                    addView(mediaTotal, LinearLayout.LayoutParams(0, -2, 1f))
+                }, LinearLayout.LayoutParams(-1, -2))
+            }
+            addView(mediaProgress, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
             val small = dp(50)
             val big = dp(66)
             mediaControls = row().apply {
@@ -1173,6 +1240,39 @@ class HomeActivity : Activity() {
             }
             addView(mediaAction, LinearLayout.LayoutParams(-1, dp(52)))
         }
+    }
+
+    private var mediaSquare: View? = null
+    private var mediaText: View? = null
+    private lateinit var mediaWide: ImageView
+    private lateinit var mediaProgress: View
+    private lateinit var mediaBar: MediaTrack
+    private lateinit var mediaElapsed: TextView
+    private lateinit var mediaTotal: TextView
+    private lateinit var mediaJumps: View
+    private val progressTick = Runnable { renderProgress() }
+
+    /** The progress line of the media card, ticking each second while a video or a song with a length plays. */
+    private fun renderProgress(state: MediaState = media.snapshot()) {
+        if (!::mediaProgress.isInitialized) return
+        handler.removeCallbacks(progressTick)
+        val hasMedia = state.source != null && (state.title != null || state.playing)
+        val known = hasMedia && state.durationMs > 0 && state.positionMs >= 0
+        mediaProgress.visibility = if (known) View.VISIBLE else View.GONE
+        if (!known) return
+        mediaBar.fraction = state.positionMs.toFloat() / state.durationMs
+        mediaElapsed.text = clock(state.positionMs)
+        mediaTotal.text = clock(state.durationMs)
+        mediaJumps.visibility = if (media.seekable()) View.VISIBLE else View.INVISIBLE
+        if (state.playing && homeInFront) handler.postDelayed(progressTick, 1_000)
+    }
+
+    private fun clock(ms: Long): String {
+        val seconds = ms / 1000
+        val h = seconds / 3600
+        val m = (seconds % 3600) / 60
+        val s = (seconds % 60).toString().padStart(2, '0')
+        return if (h > 0) "$h:${m.toString().padStart(2, '0')}:$s" else "$m:$s"
     }
 
     private val recent by lazy { RecentMedia(this) }
@@ -3656,6 +3756,15 @@ class HomeActivity : Activity() {
         }
         val art = state.artwork.takeIf { hasMedia }
         mediaArt.setImageBitmap(art)
+        if (::mediaWide.isInitialized) {
+            // A wide picture (a video) goes large under the title; a square cover stays beside it.
+            val wide = art != null && art.width > art.height * 1.2f
+            mediaWide.setImageBitmap(if (wide) art else null)
+            mediaWide.visibility = if (wide) View.VISIBLE else View.GONE
+            mediaSquare?.visibility = if (wide) View.GONE else View.VISIBLE
+            (mediaText?.layoutParams as? LinearLayout.LayoutParams)?.let { it.marginStart = if (wide) 0 else dp(14); mediaText?.layoutParams = it }
+            renderProgress(state)
+        }
         // The whole cover or station logo, square and never cut, straight on the card: the coloured placeholder behind
         // it (and its shadow) only while there is none.
         mediaArt.setBackgroundColor(Color.TRANSPARENT)

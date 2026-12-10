@@ -1,8 +1,14 @@
-Incar Drive 1.0.60 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.61 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
-**Changements** (style Cabine)
+**Changements** (carte Média, pour YouTube et les autres applis)
+- Vidéo : l’image de la vidéo s’affiche en grand, en large comme sur YouTube, sous le titre et la chaîne. Avant, elle était réduite dans un petit carré. Les pochettes carrées (Spotify, YouTube Music) restent à côté du titre.
+- Barre de progression : le temps écoulé et la durée, mis à jour chaque seconde. Un toucher sur la barre va à cet endroit.
+- −10 s et +10 s pour reculer ou avancer, quand l’appli le permet (YouTube le permet).
+- Fonctionne avec toute appli qui affiche sa lecture dans la notification d’Android, y compris les autres versions de YouTube.
+
+Comprend aussi la 1.0.60 (style Cabine) :
 - Carte radio : tes dernières radios s’affichent en logos entre la station et les touches, la station en cours entourée en vert. Un toucher en relance une. Avant, cet espace était vide.
 - Barre du bas : le petit lecteur n’apparaît plus sur l’accueil, où la carte Média montre déjà ce qui joue. Il revient sur la deuxième page et quand un panneau est ouvert (applis, réglages, trajet…).
 - Correction : une radio dont le logo enregistré avait été perdu affichait ses initiales (« ME », « HI ») ; le logo est enregistré de nouveau à la prochaine écoute.
