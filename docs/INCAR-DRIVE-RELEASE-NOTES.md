@@ -1,8 +1,13 @@
-Incar Drive 1.0.61 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.62 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
-**Changements** (carte Média, pour YouTube et les autres applis)
+**Changements** (style Cabine)
+- En haut de l’écran : l’heure en grand avec la date à côté (« 19:17 Jeudi 10 décembre »), comme en Classique. À droite, la météo avec la température et le ciel (« 17° Ciel dégagé »). Avant, l’heure était petite dans le coin, sans date, et la météo n’était qu’un chiffre en bas.
+- La barre du bas garde l’accueil, le téléphone, les applis, les réglages et la prochaine prière.
+- « Bonsoir » n’est plus affiché en Cabine. Le changement de conducteur reste dans Réglages › Conducteur.
+
+Comprend aussi la 1.0.61 (carte Média, pour YouTube et les autres applis) :
 - Vidéo : l’image de la vidéo s’affiche en grand, en large comme sur YouTube, sous le titre et la chaîne. Avant, elle était réduite dans un petit carré. Les pochettes carrées (Spotify, YouTube Music) restent à côté du titre.
 - Barre de progression : le temps écoulé et la durée, mis à jour chaque seconde. Un toucher sur la barre va à cet endroit.
 - −10 s et +10 s pour reculer ou avancer, quand l’appli le permet (YouTube le permet).

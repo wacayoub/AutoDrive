@@ -709,7 +709,7 @@ class HomeActivity : Activity() {
     private fun screen(): View {
         val backdrop = skyBackdrop()
         val content = column().apply {
-            addView(topBar(), LinearLayout.LayoutParams(-1, dp(if (cabin) 26 else if (studio) 30 else 54)))
+            addView(topBar(), LinearLayout.LayoutParams(-1, dp(if (cabin) 42 else if (studio) 30 else 54)))
             pager = SwipePager(context) { page -> markDots(page); renderTurnIsland(); renderSuggestions(); renderDockPlayer() }.apply {
                 clipChildren = true
                 addPage(row().apply {
@@ -1020,7 +1020,46 @@ class HomeActivity : Activity() {
         addView(date)
     }
 
-    private fun topBar() = if (studio) studioTopBar() else row().apply {
+    /**
+     * Cabine: the time large with the date beside it on the left, readable at a glance like the Classique's; the
+     * alerts in the middle; the weather (degrees and sky), the phone's state and the quick settings on the right.
+     */
+    private fun cabinTopBar() = row().apply {
+        gravity = Gravity.CENTER_VERTICAL
+        // The greeting is not shown in the Cabine (the driver changes in Réglages › Conducteur).
+        greeting = caps("", muted).apply { setOnClickListener { askDriver() } }
+        addView(row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            clock = label("--:--", 28, text, 700, condensed = true)
+            addView(clock)
+            date = label("", 15, text, 600)
+            addView(date, wrap().apply { marginStart = dp(10) })
+        }, wrap().apply { marginStart = dp(6) })
+        addView(islandHolder(), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(8); marginEnd = dp(8) })
+        addView(homeBadgeView().apply { textSize = 11f }, LinearLayout.LayoutParams(-2, dp(26)).apply { marginEnd = dp(8) })
+        addView(row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            weatherIcon = WeatherIcon(context, weatherColor)
+            addView(weatherIcon, LinearLayout.LayoutParams(dp(24), dp(24)))
+            weatherText = label("—", 18, text, 700)
+            addView(weatherText, wrap().apply { marginStart = dp(6) })
+            weatherDetail = label("", 13, muted, 500).apply { maxLines = 1 }
+            addView(weatherDetail, wrap().apply { marginStart = dp(6) })
+            contentDescription = "Météo"
+        }, wrap().apply { marginEnd = dp(12) })
+        addView(status.view(), wrap())
+        addView(ImageButton(context).apply {
+            setImageResource(R.drawable.ic_home_tune)
+            imageTintList = ColorStateList.valueOf(text)
+            background = pressable(null, 10)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            contentDescription = "Réglages rapides"
+            setOnClickListener { quick.show() }
+        }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(8); marginEnd = dp(2) })
+    }
+
+    private fun topBar() = if (cabin) cabinTopBar() else if (studio) studioTopBar() else row().apply {
         addView(column().apply {
             greeting = caps("").apply { setOnClickListener { askDriver() } }
             addView(row().apply {
@@ -2199,17 +2238,7 @@ class HomeActivity : Activity() {
             RadioMotion.pressScale(this, .9f)
             dockItems[Page.HOME] = this
         }, LinearLayout.LayoutParams(dp(40), dp(36)))
-        // The weather outside, where the photo's car shows the cabin temperature.
-        addView(row().apply {
-            gravity = Gravity.CENTER_VERTICAL
-            weatherIcon = WeatherIcon(context, weatherColor)
-            addView(weatherIcon, LinearLayout.LayoutParams(dp(22), dp(22)))
-            weatherText = label("—", 16, text, 700)
-            addView(weatherText, wrap().apply { marginStart = dp(5) })
-            weatherDetail = label("", 11, muted).apply { visibility = View.GONE }
-            addView(weatherDetail)
-            contentDescription = "Météo"
-        }, wrap().apply { marginStart = dp(6) })
+        // The weather is at the top of the Cabine, beside the time.
         addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
         // In the middle, soft coloured keys: the phone, the apps, the settings, then the driver's apps.
         fun key(page: Page, icon: Int, title: String, color: Int, action: () -> Unit) = FrameLayout(context).apply {
