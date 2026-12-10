@@ -1,3 +1,5 @@
+Radios régionales SNRT : Agadir, Al Hoceïma, Casablanca, Dakhla, Fès, Laâyoune, Marrakech, Meknès, Oujda, Tanger et Tétouan jouent à leur tour par le lecteur officiel SNRT Live, comme les radios nationales. L’application choisit la bonne ville sur la page régionale officielle, son coupé, et ne remet le son qu’une fois la bonne station chargée.
+
 Radios SNRT de retour : Radio Nationale, Chaîne Inter, Amazighe (Al Idaâ Al Amazighia) et Mohammed VI jouent de nouveau dans l’application, par le lecteur officiel SNRT Live ouvert en arrière-plan, comme Luxe Radio passe par son application. Lecture, pause, changement de station et écoute écran éteint marchent comme pour les autres radios. Les radios régionales SNRT gardent pour l’instant le bouton « Ouvrir SNRT Live ».
 
 SNRT : « Ouvrir SNRT Live » ouvre l’application officielle SNRT Live si elle est installée (sinon le site). Nouveau bouton « Vérifier SNRT Live » : il regarde si l’application officielle propose un service pour la voiture, comme Luxe Radio, et liste ce qu’elle offre. Envoie une photo du résultat pour que les radios SNRT puissent jouer ici à travers elle.

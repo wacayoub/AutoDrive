@@ -15,8 +15,8 @@ android {
         applicationId 'com.autodrive.radiomaroc'
         minSdk 30
         targetSdk 35
-        versionCode providers.gradleProperty('radioMarocVersionCode').getOrElse('89').toInteger()
-        versionName providers.gradleProperty('radioMarocVersionName').getOrElse('2.5.55')
+        versionCode providers.gradleProperty('radioMarocVersionCode').getOrElse('90').toInteger()
+        versionName providers.gradleProperty('radioMarocVersionName').getOrElse('2.5.56')
     }
 
     signingConfigs {
