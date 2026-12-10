@@ -1,3 +1,5 @@
+Déplacer une station : appuie longuement sur une station, puis glisse-la à sa nouvelle place dans la liste et lâche. Ça marche dans Favoris (l’ordre des présélections et des boutons du volant), et dans Maroc et Coran, qui passent alors en tri « Mon ordre ». Dans les autres onglets, l’appui long ajoute ou retire toujours le favori.
+
 La bulle flottante de la radio est désactivée par défaut, y compris si elle était activée : la barre du bas d’Incar Drive (1.0.42 et suivantes) montre déjà la station avec lecture/pause et suivant au-dessus des autres applis. Pour la retrouver : Réglages de la radio › Mini-lecteur › Bulle flottante.
 
 Sur l’accueil Incar Drive, la petite fenêtre de la radio ne s’affiche plus : la carte média de l’accueil montre déjà la station et ses boutons, et la place reste libre pour la fenêtre de Google Maps. La radio continue de jouer. Au-dessus des autres applis, la petite fenêtre reste comme avant.

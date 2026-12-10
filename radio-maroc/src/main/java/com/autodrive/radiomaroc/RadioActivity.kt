@@ -1516,14 +1516,12 @@ class RadioActivity : ComponentActivity() {
                         }
                     }
                 }
-                if (carScreen) {
-                    setOnItemLongClickListener { _, _, position, _ ->
+                if (!television) {
+                    setOnItemLongClickListener { _, view, position, _ ->
                         val station = stationAt(position) ?: return@setOnItemLongClickListener false
-                        toggleFavorite(station)
-                        val message = if (station.url in favorites) "Ajoutée aux favoris" else "Retirée des favoris"
-                        Toast.makeText(this@RadioActivity, "${station.name} · $message", Toast.LENGTH_SHORT).show()
-                        true
+                        stationLongPress(view, station)
                     }
+                    setOnDragListener { _, event -> followStationDrag(event) }
                 }
                 contentDescription = if (grid && !tvGuide) "Mosaïque des stations" else "Liste des stations"
             }
@@ -2497,6 +2495,7 @@ class RadioActivity : ComponentActivity() {
             }
             val selected = station.url == highlighted?.first
             val playing = selected && highlighted?.second == true
+            alpha = if (station.url == draggingUrl) .35f else 1f
             val tileBackground = if (selected) selectedBackground else idleBackground
             if (background !== tileBackground) {
                 // Inset card backgrounds report their insets as padding; keep the tile's own padding instead.
@@ -2631,7 +2630,11 @@ class RadioActivity : ComponentActivity() {
             selectionMark.visibility = if (selected) View.VISIBLE else View.GONE
             contentDescription = "Écouter ${station.name}"
             stateDescription = if (playing) "En écoute" else if (selected) "Sélectionnée" else null
-            if (!television) setRadioClick { pick(station) }
+            if (!television) {
+                setRadioClick { pick(station) }
+                setOnLongClickListener { stationLongPress(this, station) }
+            }
+            alpha = if (station.url == draggingUrl) .35f else 1f
             number.text = position.toString().padStart(2, '0')
             number.visibility = if (playing) View.INVISIBLE else View.VISIBLE
             number.setTextColor(if (selected) accent else muted)
@@ -2950,6 +2953,8 @@ class RadioActivity : ComponentActivity() {
 
     /** The chip row under the search bar: themes, Quran sections, country shortcuts or preset tools. */
     private fun renderChips() {
+        // While a station is carried, the bar above the list stays as it is, so the list does not move under the finger.
+        if (draggingUrl != null) return
         chipBar.removeAllViews()
         when (tab) {
             StationTab.MOROCCO -> addPlaceChip()
@@ -3060,6 +3065,83 @@ class RadioActivity : ComponentActivity() {
     }
 
     private fun customOrderKey(tab: StationTab) = "order_${tab.name}"
+
+    /** The station being moved by a long press, shown faded at its place in the list while the finger carries it. */
+    private var draggingUrl: String? = null
+
+    /** The lists a long press can reorder: the presets, and Maroc or Coran (in « Mon ordre »), when nothing filters them. */
+    private fun reorderable() = !television && query.isBlank() && !radioFavoritesOnly &&
+        (tab == StationTab.FAVORITES || tab == StationTab.MOROCCO || tab == StationTab.QURAN)
+
+    /**
+     * A long press on a station picks it up to move it with the finger (Android's own drag and drop); elsewhere, on
+     * the car screen, it adds or removes the favourite as before.
+     */
+    private fun stationLongPress(view: View, station: RadioStation): Boolean {
+        if (reorderable()) {
+            val wanted = if (tab == StationTab.FAVORITES) StationSort.DEFAULT else StationSort.CUSTOM
+            if (activeSort() != wanted) {
+                prefs.edit().putString("sort_${tab.name}", wanted.name).apply()
+                if (wanted == StationSort.CUSTOM) {
+                    // « Mon ordre » starts from the list as it was shown.
+                    ListeningPrefs.put(prefs.edit(), customOrderKey(tab), rows.map(RadioStation::url)).apply()
+                    Toast.makeText(this, "Tri : Mon ordre", Toast.LENGTH_SHORT).show()
+                }
+                // The chips (« Placer les stations ») change once the station is dropped, so the list does not move
+                // under the finger now.
+            }
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            val started = view.startDragAndDrop(null, View.DragShadowBuilder(view), station.url, 0)
+            if (started) {
+                draggingUrl = station.url
+                renderRows()
+            }
+            return started
+        }
+        if (!carScreen) return false
+        toggleFavorite(station)
+        val message = if (station.url in favorites) "Ajoutée aux favoris" else "Retirée des favoris"
+        Toast.makeText(this, "${station.name} · $message", Toast.LENGTH_SHORT).show()
+        return true
+    }
+
+    /** The station follows the finger: it takes the place of the one under it, and the list scrolls near its edges. */
+    private fun followStationDrag(event: android.view.DragEvent): Boolean {
+        val url = draggingUrl ?: return false
+        when (event.action) {
+            android.view.DragEvent.ACTION_DRAG_LOCATION -> {
+                val edge = dp(48)
+                when {
+                    event.y < edge -> list.smoothScrollBy(-dp(36), 80)
+                    event.y > list.height - edge -> list.smoothScrollBy(dp(36), 80)
+                }
+                val target = stationAt(list.pointToPosition(event.x.toInt(), event.y.toInt()))?.url
+                if (target != null && target != url) {
+                    val order = rows.map(RadioStation::url).toMutableList()
+                    val from = order.indexOf(url)
+                    val to = order.indexOf(target)
+                    if (from >= 0 && to >= 0) {
+                        order.add(to, order.removeAt(from))
+                        saveOrder(order)
+                        renderRows()
+                    }
+                }
+            }
+            android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                draggingUrl = null
+                renderRows()
+                renderChips()
+            }
+        }
+        return true
+    }
+
+    private fun saveOrder(order: List<String>) {
+        if (tab == StationTab.FAVORITES) {
+            favoriteOrder = order
+            ListeningPrefs.put(prefs.edit(), ListeningPrefs.FAVORITE_ORDER, order).apply()
+        } else ListeningPrefs.put(prefs.edit(), customOrderKey(tab), order).apply()
+    }
 
     /** « Mon ordre » of the Maroc or Coran tab: every station of the tab, placed by the listener. */
     private fun organizeTab() {
