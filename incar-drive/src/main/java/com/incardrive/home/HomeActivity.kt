@@ -276,6 +276,7 @@ class HomeActivity : Activity() {
         }
         gps.onFix = { fix, kmh ->
             info.usePosition(fix.latitude, fix.longitude)
+            locatePlace(fix.latitude, fix.longitude)
             if (mapGuess) { mapGuess = false; ownMap.street(null) }
             if (System.currentTimeMillis() - lastPositionSave > 60_000) {
                 lastPositionSave = System.currentTimeMillis()
@@ -458,7 +459,10 @@ class HomeActivity : Activity() {
         RoadWatch.limitSetting = alertSetting()
         DriveWatch.start(this)
         // Weather where the car is, from the last known position until the GPS answers; the chosen city otherwise.
-        currentPosition()?.split(',')?.let { (lat, lon) -> info.usePosition(lat.toDouble(), lon.toDouble()) }
+        currentPosition()?.split(',')?.let { (lat, lon) ->
+            info.usePosition(lat.toDouble(), lon.toDouble())
+            locatePlace(lat.toDouble(), lon.toDouble())
+        }
         showMapGuess()
         // No position allowed (a fresh install, or after the app's data was cleared): ask once per start, after the
         // welcome, rather than waiting for a tap on the road card.
@@ -1043,7 +1047,11 @@ class HomeActivity : Activity() {
             addView(weatherIcon, LinearLayout.LayoutParams(dp(24), dp(24)))
             weatherText = label("—", 18, text, 700)
             addView(weatherText, wrap().apply { marginStart = dp(6) })
-            weatherDetail = label("", 13, muted, 500).apply { maxLines = 1 }
+            weatherDetail = label("", 13, muted, 500).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                maxWidth = dp(230)
+            }
             addView(weatherDetail, wrap().apply { marginStart = dp(6) })
             contentDescription = "Météo"
         }, wrap().apply { marginEnd = dp(12) })
@@ -1213,6 +1221,21 @@ class HomeActivity : Activity() {
                 }.apply {
                     roundedClip(this, 12)
                     addView(mediaWide, FrameLayout.LayoutParams(-1, -1))
+                    // The moving picture itself plays only in its own app: a tap opens it there, when parked.
+                    mediaWatch = label("▶  Voir la vidéo", 13, Color.WHITE, 700).apply {
+                        gravity = Gravity.CENTER
+                        setPadding(dp(12), 0, dp(12), 0)
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(14).toFloat()
+                            setColor(0x99000000.toInt())
+                        }
+                        visibility = View.GONE
+                    }
+                    addView(mediaWatch, FrameLayout.LayoutParams(-2, dp(30), Gravity.BOTTOM or Gravity.END).apply {
+                        setMargins(0, 0, dp(8), dp(8))
+                    })
+                    contentDescription = "Voir la vidéo dans son application"
+                    setOnClickListener { watchVideo() }
                 }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8); bottomMargin = dp(6) })
             // Where it is in a video or a song: the bar (a tap moves there), the times, and 10 s back or forward.
@@ -1282,6 +1305,14 @@ class HomeActivity : Activity() {
     }
 
     private var mediaSquare: View? = null
+    private var mediaWatch: View? = null
+
+    /** Opens the video's own app (YouTube, ReVanced…) to see the picture move: parked only, the sound goes on anyway. */
+    private fun watchVideo() {
+        val moving = (gps.snapshot().speed.kmh ?: 0) >= TripMeter.MOVING_KMH
+        if (moving) Toast.makeText(this, "La vidéo se regarde à l’arrêt. Le son continue ici.", Toast.LENGTH_LONG).show()
+        else openMediaSource()
+    }
     private var mediaText: View? = null
     private lateinit var mediaWide: ImageView
     private lateinit var mediaProgress: View
@@ -3272,8 +3303,49 @@ class HomeActivity : Activity() {
         renderSky()
         weatherIcon.bind(weather)
         weatherText.text = weather?.let { "${it.degrees}°" } ?: "—"
-        weatherDetail.text = weather?.condition?.label ?: info.city.value.label
+        weatherDetail.text = if (cabin) listOfNotNull(placeLabel(), weather?.condition?.label).joinToString(" · ")
+            else weather?.condition?.label ?: info.city.value.label
         renderSuggestions()
+    }
+
+    // The town where the car is, beside the weather taken there; looked up again once the car has moved 5 km.
+    @Volatile private var placeName: String? = null
+    private var placeAt: Pair<Double, Double>? = null
+    private var placeAsked = false
+
+    /** The town of the weather: where the car is when known, else the city chosen in Réglages. */
+    private fun placeLabel(): String = placeName ?: info.city.value.label
+
+    /**
+     * Names the town at the car's position with Android's documented Geocoder (Google's service on the head unit),
+     * else the nearest city of the list within 40 km. Only the position is sent, as for the weather.
+     */
+    private fun locatePlace(latitude: Double, longitude: Double) {
+        val last = placeAt
+        if (last != null && distanceKm(last.first, last.second, latitude, longitude) < 5) return
+        if (placeAsked) return
+        placeAt = latitude to longitude
+        placeAsked = true
+        Thread {
+            val town = runCatching {
+                if (!android.location.Geocoder.isPresent()) null
+                else @Suppress("DEPRECATION") android.location.Geocoder(this, Locale.FRENCH)
+                    .getFromLocation(latitude, longitude, 1)?.firstOrNull()
+                    ?.let { it.locality ?: it.subAdminArea }?.takeIf { it.isNotBlank() }
+            }.getOrNull() ?: RadioCity.entries.minByOrNull { distanceKm(it.latitude, it.longitude, latitude, longitude) }
+                ?.takeIf { distanceKm(it.latitude, it.longitude, latitude, longitude) <= 40 }?.label
+            runOnUiThread {
+                placeAsked = false
+                if (town != null) placeName = town
+                if (!isFinishing && ::weatherDetail.isInitialized) renderWeather()
+            }
+        }.start()
+    }
+
+    private fun distanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val dLat = (lat2 - lat1) * 111.2
+        val dLon = (lon2 - lon1) * 111.2 * kotlin.math.cos(Math.toRadians(lat2))
+        return kotlin.math.sqrt(dLat * dLat + dLon * dLon)
     }
 
     private fun renderPrayer() {
@@ -3790,6 +3862,7 @@ class HomeActivity : Activity() {
             val wide = art != null && art.width > art.height * 1.2f
             mediaWide.setImageBitmap(if (wide) art else null)
             mediaWide.visibility = if (wide) View.VISIBLE else View.GONE
+            mediaWatch?.visibility = if (wide && mediaSource != null) View.VISIBLE else View.GONE
             mediaSquare?.visibility = if (wide) View.GONE else View.VISIBLE
             (mediaText?.layoutParams as? LinearLayout.LayoutParams)?.let { it.marginStart = if (wide) 0 else dp(14); mediaText?.layoutParams = it }
             renderProgress(state)
@@ -4199,6 +4272,14 @@ class HomeActivity : Activity() {
     }
 
     private fun LinearLayout.navigationSettings() {
+        // First in the tab, where the driver looks for it: the key is typed once and kept on the head unit.
+        section("Trafic TomTom")
+        val hasTraffic = !prefs.getString(OwnMap.TRAFFIC_KEY, null).isNullOrBlank()
+        setting("Clé API TomTom", when {
+            TrafficAhead.refused -> "Clé refusée par TomTom : vérifie-la"
+            hasTraffic -> "Enregistrée : bouchons sur la carte OpenStreetMap, la route de la vue conduite et le trajet"
+            else -> "Ajoute ta clé gratuite pour les bouchons en couleurs"
+        }, if (hasTraffic) "Clé ✓" else "Ajouter ›") { askTrafficKey() }
         section("Appli de navigation")
         addView(row().apply {
             val current = navigation.app()
@@ -4251,11 +4332,6 @@ class HomeActivity : Activity() {
                 recreate()
             }
         }
-        section("Trafic")
-        val hasTraffic = !prefs.getString(OwnMap.TRAFFIC_KEY, null).isNullOrBlank()
-        setting("Trafic TomTom", if (TrafficAhead.refused) "Clé refusée par TomTom : vérifie-la"
-            else "Bouchons en couleurs sur la carte et sur la route de la vue conduite (clé gratuite)",
-            if (hasTraffic) "ON" else "›") { askTrafficKey() }
         section("Destinations")
         Place.entries.forEach { place ->
             addView(settingCard().apply {

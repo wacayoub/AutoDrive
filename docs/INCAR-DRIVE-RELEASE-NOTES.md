@@ -1,8 +1,13 @@
-Incar Drive 1.0.62 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.63 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
-**Changements** (style Cabine)
+**Changements** (trafic TomTom, ville, vidéo)
+- Trafic TomTom facile à trouver : Réglages › Navigation, tout en haut, « Clé API TomTom ». Tape ou colle ta clé, puis Enregistrer. Une fois enregistrée, la ligne affiche « Clé ✓ ». Les bouchons TomTom s’affichent sur la carte OpenStreetMap, sur la route de la vue conduite et sur le trajet choisi dans l’accueil. Avec la carte Google, c’est le trafic de Google qui s’affiche sur la carte.
+- Ville à côté de la météo (Cabine) : « 9° Casablanca · Éclaircies ». C’est la ville où se trouve la voiture, trouvée par le service de localisation d’Android (seule la position est envoyée, comme pour la météo). Sans réseau, c’est la ville de la liste la plus proche, à 40 km au plus. Sans position, c’est la ville choisie dans Réglages.
+- Vidéo YouTube (et ReVanced) : un bouton « ▶ Voir la vidéo » sur l’image ouvre l’application, à l’arrêt seulement. En roulant, un message rappelle que la vidéo se regarde à l’arrêt ; le son continue. L’image qui bouge ne peut pas être affichée dans l’accueil : Android ne donne aux autres applis que l’image fixe de la vidéo.
+
+Comprend aussi la 1.0.62 (style Cabine) :
 - En haut de l’écran : l’heure en grand avec la date à côté (« 19:17 Jeudi 10 décembre »), comme en Classique. À droite, la météo avec la température et le ciel (« 17° Ciel dégagé »). Avant, l’heure était petite dans le coin, sans date, et la météo n’était qu’un chiffre en bas.
 - La barre du bas garde l’accueil, le téléphone, les applis, les réglages et la prochaine prière.
 - « Bonsoir » n’est plus affiché en Cabine. Le changement de conducteur reste dans Réglages › Conducteur.
