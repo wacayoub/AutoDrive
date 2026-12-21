@@ -1,8 +1,17 @@
-Incar Drive 1.0.63 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.64 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
-**Changements** (trafic TomTom, ville, vidéo)
+**Changements** (nouveau style iPhone)
+- Nouveau style « iPhone » : Réglages › Écran › Style de l’écran › iPhone. Les autres styles restent.
+- À gauche, une colonne d’icônes en carrés arrondis de couleur, comme sur l’écran d’accueil d’un iPhone : Maps, Radio, Téléphone, Applis et Réglages. En bas, la prochaine prière et la touche Accueil.
+- Au milieu, la carte en grand avec la recherche, Maison et Travail. À droite, la radio ou le média en cours, avec les dernières stations.
+- Icône Radio : un toucher relance la dernière station tout de suite, sans quitter l’accueil. Si la radio joue déjà, l’appli Radio Maroc s’ouvre.
+- Icône Maps : ouvre Google Maps (ou Waze s’il est choisi).
+- En haut, l’heure, la date, la météo et la ville, comme en Cabine. Il n’y a plus de barre en bas : tout est dans la colonne de gauche.
+- « Cabine toujours sombre » et le fond de la Cabine marchent aussi en style iPhone.
+
+Comprend aussi la 1.0.63 (trafic TomTom, ville, vidéo) :
 - Trafic TomTom facile à trouver : Réglages › Navigation, tout en haut, « Clé API TomTom ». Tape ou colle ta clé, puis Enregistrer. Une fois enregistrée, la ligne affiche « Clé ✓ ». Les bouchons TomTom s’affichent sur la carte OpenStreetMap, sur la route de la vue conduite et sur le trajet choisi dans l’accueil. Avec la carte Google, c’est le trafic de Google qui s’affiche sur la carte.
 - Ville à côté de la météo (Cabine) : « 9° Casablanca · Éclaircies ». C’est la ville où se trouve la voiture, trouvée par le service de localisation d’Android (seule la position est envoyée, comme pour la météo). Sans réseau, c’est la ville de la liste la plus proche, à 40 km au plus. Sans position, c’est la ville choisie dans Réglages.
 - Vidéo YouTube (et ReVanced) : un bouton « ▶ Voir la vidéo » sur l’image ouvre l’application, à l’arrêt seulement. En roulant, un message rappelle que la vidéo se regarde à l’arrêt ; le son continue. L’image qui bouge ne peut pas être affichée dans l’accueil : Android ne donne aux autres applis que l’image fixe de la vidéo.

@@ -154,7 +154,9 @@ class HomeActivity : Activity() {
      * of icons with a small player. Dark grey cards with the « Nuit » theme.
      */
     /** « Cabine »: the vehicle card, the map with its search bar, the large player and a thin dock. */
-    internal val cabin by lazy { prefs.getString(LOOK, null) == CABIN }
+    internal val cabin by lazy { prefs.getString(LOOK, null).let { it == CABIN || it == IPHONE } }
+    /** « iPhone »: the Cabine's workings in a car-dashboard layout, a column of app icons, the map large, the radio. */
+    internal val iphone by lazy { prefs.getString(LOOK, null) == IPHONE }
     /** Cabine over the driver's Android wallpaper rather than its own soft gradient. */
     private val cabinWallpaper by lazy { cabin && prefs.getString(CABIN_BACK, null) == WALLPAPER }
     /** Cabine over the Classique's sky (the default), which follows the sun and the weather. */
@@ -720,7 +722,13 @@ class HomeActivity : Activity() {
                     gravity = Gravity.FILL
                     // The map takes the favourites' place when chosen; they move to page 2.
                     fun map() = if (mapOnHome()) ownMap.view() else favoritesCard()
-                    if (cabin) {
+                    if (iphone) {
+                        // iPhone: the app icons in a column on the left, the map large, the radio on the right.
+                        addView(iphoneSidebar(), LinearLayout.LayoutParams(dp(64), -1))
+                        addView(if (mapOnHome()) withSearch(map()) else map(),
+                            LinearLayout.LayoutParams(0, -1, 1.55f).apply { marginStart = dp(8); marginEnd = dp(8) })
+                        addView(mediaCard(), LinearLayout.LayoutParams(0, -1, 1f))
+                    } else if (cabin) {
                         // Cabine: three flat cards side by side, nearly touching: the car, the map, the player.
                         addView(speedCard(), LinearLayout.LayoutParams(0, -1, 1f))
                         addView(if (mapOnHome()) withSearch(map()) else map(),
@@ -760,7 +768,14 @@ class HomeActivity : Activity() {
                 }
                 markDots(0)
             }, LinearLayout.LayoutParams(-1, dp(if (cabin) 9 else if (studio) 10 else 14)))
-            addView(dock(), LinearLayout.LayoutParams(-1, dp(if (cabin) 40 else if (studio) 44 else 46)))
+            addView(dock().apply { if (iphone) visibility = View.GONE }, LinearLayout.LayoutParams(-1, dp(if (cabin) 40 else if (studio) 44 else 46)))
+            // iPhone: no bar at the foot; the next prayer goes to the foot of the icon column.
+            iphonePrayer?.let { holder ->
+                prayerText = label("Salat", 12, text, 700).apply { gravity = Gravity.CENTER }
+                prayerDetail = label("", 10, prayerColor, 700).apply { gravity = Gravity.CENTER }
+                holder.addView(prayerText, LinearLayout.LayoutParams(-1, -2))
+                holder.addView(prayerDetail, LinearLayout.LayoutParams(-1, -2))
+            }
         }
         panelHost = FrameLayout(this).apply { visibility = View.GONE }
         callBanner = FrameLayout(this).apply { visibility = View.GONE }
@@ -2252,6 +2267,61 @@ class HomeActivity : Activity() {
      * The Cabine dock: thin and plain, like the reference cabin: home and the weather on the left, the keys and the
      * driver's apps as bare icons in the middle, the player in a white pill and the next prayer on the right.
      */
+    private var iphonePrayer: LinearLayout? = null
+
+    /** iPhone: app icons in rounded squares of colour, as on a phone's home screen, with the home key at the foot. */
+    private fun iphoneSidebar() = column().apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        background = glass()
+        setPadding(0, dp(10), 0, dp(8))
+        fun tile(icon: Int, title: String, top: Int, bottom: Int, action: () -> Unit) = FrameLayout(context).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom)).apply {
+                cornerRadius = dp(12).toFloat()
+            }
+            elevation = dp(2).toFloat()
+            addView(ImageView(context).apply {
+                setImageResource(icon)
+                imageTintList = ColorStateList.valueOf(Color.WHITE)
+            }, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            contentDescription = title
+            setOnClickListener { action() }
+            RadioMotion.pressScale(this, .88f)
+        }
+        listOf(
+            tile(R.drawable.ic_home_maps, "Maps", 0xFF5FD38D.toInt(), 0xFF1E9BF0.toInt()) { closePanel(); openNavigation() },
+            tile(R.drawable.ic_home_radio, "Radio", 0xFFFF6B5E.toInt(), 0xFFE0245E.toInt()) { closePanel(); playRadio() },
+            tile(R.drawable.ic_home_phone, "Téléphone", 0xFF6EE27A.toInt(), 0xFF22B14C.toInt()) { dialer.show() },
+            tile(R.drawable.ic_home_apps, "Applis", 0xFF8E8CF8.toInt(), 0xFF5856D6.toInt()) { showApps(editing = false) },
+            tile(R.drawable.ic_home_settings, "Réglages", 0xFFA9AFB8.toInt(), 0xFF6D737C.toInt()) { showSettings() },
+        ).forEachIndexed { index, view ->
+            addView(view, LinearLayout.LayoutParams(dp(44), dp(44)).apply { if (index > 0) topMargin = dp(9) })
+        }
+        addView(View(context), LinearLayout.LayoutParams(1, 0, 1f))
+        iphonePrayer = column().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            contentDescription = "Prochaine prière"
+        }
+        addView(iphonePrayer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_home_home)
+            imageTintList = ColorStateList.valueOf(text)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = pressable(GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(getColor(R.color.home_chip)) }, 12)
+            contentDescription = "Accueil"
+            setOnClickListener { closePanel(); pager.show(0) }
+        }, LinearLayout.LayoutParams(dp(40), dp(40)))
+    }
+
+    /** The radio: shown in its app when it already plays, else the last station again straight away. */
+    private fun playRadio() {
+        if (packageManager.getLaunchIntentForPackage(RADIO_PACKAGE) == null) {
+            Toast.makeText(this, "Radio Maroc & Coran n’est pas installée.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val playing = media.snapshot().let { it.source == RADIO_PACKAGE && it.playing }
+        if (playing || !mediaResume.play(RADIO_PACKAGE, media.live())) openRadio()
+    }
+
     private fun cabinDock() = row().apply {
         dockBar = this
         gravity = Gravity.CENTER_VERTICAL
@@ -4220,8 +4290,8 @@ class HomeActivity : Activity() {
 
     private fun LinearLayout.screenSettings() {
         section("Style de l’écran")
-        pick(listOf(CLASSIC, STUDIO, CABIN), if (cabin) CABIN else if (studio) STUDIO else CLASSIC,
-            { when (it) { STUDIO -> "Studio"; CABIN -> "Cabine"; else -> "Classique" } }, { null }) {
+        pick(listOf(CLASSIC, STUDIO, CABIN, IPHONE), if (iphone) IPHONE else if (cabin) CABIN else if (studio) STUDIO else CLASSIC,
+            { when (it) { STUDIO -> "Studio"; CABIN -> "Cabine"; IPHONE -> "iPhone"; else -> "Classique" } }, { null }) {
             prefs.edit().putString(LOOK, it).apply()
         }
         section("Thème")
@@ -4589,7 +4659,7 @@ class HomeActivity : Activity() {
          */
         fun nightFor(context: Context, saved: SharedPreferences = context.getSharedPreferences(PREFS, MODE_PRIVATE)): Boolean {
             // Cabine « toujours sombre », like the reference cabin's black screen, whatever the theme says.
-            if (saved.getString(LOOK, null) == CABIN && saved.getBoolean(CABIN_DARK, false)) return true
+            if (saved.getString(LOOK, null).let { it == CABIN || it == IPHONE } && saved.getBoolean(CABIN_DARK, false)) return true
             val appearance = Appearance.restore(saved)
             appearance.night?.let { return it == Configuration.UI_MODE_NIGHT_YES }
             return (if (appearance == Appearance.SUN) sunNight(saved) else systemNight(context)) ?: false
@@ -4643,6 +4713,7 @@ class HomeActivity : Activity() {
         const val CLASSIC = "classic"
         const val STUDIO = "studio"
         const val CABIN = "cabin"
+        const val IPHONE = "iphone"
         const val CABIN_BACK = "cabin_back"
         const val INVERT_TURNS = "invert_turns"
         const val CABIN_DARK = "cabin_dark"
