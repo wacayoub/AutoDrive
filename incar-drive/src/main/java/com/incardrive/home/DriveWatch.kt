@@ -41,6 +41,25 @@ internal object RoadWatch {
     /** The camera already announced, until the car has passed it. */
     @Volatile var warnedCamera: Camera? = null
 
+    /** The time at the wheel, kept here so that a rebuilt home screen does not start it again. */
+    val fatigue = FatigueWatch()
+
+    /** The home screen's trip, fed by [DriveWatch] while another app is in front. */
+    var background: ((Location, Int?) -> Unit)? = null
+
+    private var lastKmh = 0
+    private var lastKmhAt = 0L
+
+    fun speed(kmh: Int?, now: Long = android.os.SystemClock.elapsedRealtime()) {
+        if (kmh == null) return
+        lastKmh = kmh
+        lastKmhAt = now
+    }
+
+    /** Whether the car moves; for ten minutes without a speed (a tunnel), as it was when last known. */
+    fun moving(now: Long = android.os.SystemClock.elapsedRealtime()) =
+        lastKmh >= TripMeter.MOVING_KMH && now - lastKmhAt < 10 * 60_000L
+
     /** The home screen's alert setting: [HomeActivity.ROAD_LIMIT] follows the road, 0 is off, else a fixed speed. */
     @Volatile var limitSetting = HomeActivity.ROAD_LIMIT
 
@@ -138,6 +157,7 @@ class DriveWatch : Service() {
         super.onDestroy()
     }
 
+    @Suppress("DEPRECATION")
     private fun follow(fix: Location) {
         // The home screen follows the car itself while it is shown.
         if (HomeVisibility.shown) {
@@ -146,6 +166,7 @@ class DriveWatch : Service() {
             return
         }
         val kmh = if (fix.hasSpeed()) (fix.speed * 3.6f).toInt() else null
+        if (!fix.isFromMockProvider) RoadWatch.background?.invoke(fix, kmh)
         RoadWatch.follow(this, fix.latitude, fix.longitude)
         val roads = RoadWatch.limits(this)
         val bearing = RoadWatch.bearing(fix, kmh)

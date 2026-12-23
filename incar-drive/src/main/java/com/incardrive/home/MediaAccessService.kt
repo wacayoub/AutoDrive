@@ -103,6 +103,7 @@ class MediaAccessService : NotificationListenerService() {
         HomeVisibility.destinationPickedAt = 0L
         val since = android.os.SystemClock.elapsedRealtime() - picked
         if (since > PICK_WINDOW_MS) return false
+        NavWatch.ownTrip = true
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({
             if (NavWatch.nav.value != null && !HomeVisibility.shown && android.provider.Settings.canDrawOverlays(this)) {
@@ -295,8 +296,23 @@ internal object NavWatch {
      * What the last guidance notification held, for Réglages › Diagnostic du guidage: its texts and every colour found
      * in them and in its drawn layout. Kept in memory only, shown only on the head unit.
      */
-    @Volatile var lastDump: String = ""
-        private set
+    val lastDump: String get() = lastRead?.let { (sbn, context, found) ->
+        runCatching { dump(sbn, context, found) }.getOrElse { "Lecture impossible : $it" }
+    }.orEmpty()
+    // Described only when the driver asks: building its layouts at each update would slow the guidance.
+    @Volatile private var lastRead: Triple<StatusBarNotification, android.content.Context?, Flow?>? = null
+
+    /** The guidance goes to the destination picked on the home screen, not to one chosen in the navigation app itself. */
+    @Volatile var ownTrip = false
+    private var guidedUntil = 0L
+
+    private fun noteStart(wasGuiding: Boolean, guides: Boolean) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (wasGuiding && !guides) guidedUntil = now
+        if (wasGuiding || !guides) return
+        // The notification may go and come back during one trip; a new pick is noted by the service.
+        ownTrip = ownTrip && now - guidedUntil < 60_000L
+    }
 
     private fun colours(text: CharSequence?): String {
         val spanned = text as? android.text.Spanned ?: return ""
@@ -374,6 +390,7 @@ internal object NavWatch {
     fun refresh(active: List<StatusBarNotification>, context: android.content.Context? = null) {
         val found = active.asSequence().mapNotNull { sbn -> read(sbn, context)?.let { it to sbn.packageName } }.firstOrNull()
         source = found?.second
+        noteStart(state.value != null, found != null)
         state.value = found?.first
         // Any notification of the navigation app may carry the alert: the guidance one, or one of its own.
         val alerting = active.firstOrNull { fromNavigation(it, context) && RoadAlerts.find(texts(it)) != null }
@@ -443,8 +460,7 @@ internal object NavWatch {
         val named = if (!test) null else texts.firstNotNullOfOrNull { line ->
             when { "[vert]" in line -> Flow.FLUID; "[orange]" in line -> Flow.SLOW; "[rouge]" in line -> Flow.JAM; else -> null }
         }
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
-            lastDump = runCatching { dump(sbn, context, coloured ?: named) }.getOrElse { "Lecture impossible : $it" }
+        lastRead = Triple(sbn, context?.applicationContext, coloured ?: named)
         return parse(texts)?.let {
             val shape = ArrowShape.shape(arrow)
             it.copy(arrow = arrow, flow = coloured ?: named, turn = shape?.first, slight = shape?.second == true)

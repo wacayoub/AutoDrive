@@ -9,12 +9,16 @@ internal class FatigueWatch {
     private var driveStart = NONE
     private var stoppedAt = NONE
     private var lastAlert = NONE
+    private var lastCheck = NONE
 
     /** Driving time so far, in ms (0 before the car moves). */
     fun drivingMs(now: Long): Long = if (driveStart == NONE) 0 else now - driveStart
 
     /** Called with each GPS speed; true when a break should be suggested now. */
     fun check(now: Long, kmh: Int?): Boolean {
+        // Nothing heard for that long: the head unit slept, parked.
+        if (lastCheck != NONE && now - lastCheck >= BREAK_MS) { driveStart = NONE; lastAlert = NONE; stoppedAt = NONE }
+        lastCheck = now
         val moving = (kmh ?: 0) >= TripMeter.MOVING_KMH
         if (!moving) {
             if (stoppedAt == NONE) stoppedAt = now

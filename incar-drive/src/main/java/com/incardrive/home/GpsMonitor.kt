@@ -28,6 +28,9 @@ internal class GpsMonitor(private val context: Context, private val changed: () 
     private val filter = SpeedFilter()
     private var lastFix: Location? = null
     private var listening = false
+    // With no new fix the speed must not stay on screen: read again once the last one is too old.
+    private val main = android.os.Handler(Looper.getMainLooper())
+    private val expired = Runnable { changed() }
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             val now = SystemClock.elapsedRealtime()
@@ -39,6 +42,8 @@ internal class GpsMonitor(private val context: Context, private val changed: () 
                 location.speedAccuracyMetersPerSecond.takeIf { location.hasSpeedAccuracy() },
                 stamp, now
             )
+            main.removeCallbacks(expired)
+            main.postDelayed(expired, 4_100)
             if (!location.mocked) onFix?.invoke(location, filter.current(now).kmh)
             changed()
         }
@@ -66,6 +71,7 @@ internal class GpsMonitor(private val context: Context, private val changed: () 
     fun stop() {
         if (listening) manager.removeUpdates(listener)
         listening = false
+        main.removeCallbacks(expired)
         filter.reset()
         lastFix = null
     }

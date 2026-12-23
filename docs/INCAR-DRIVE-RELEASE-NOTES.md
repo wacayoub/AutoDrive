@@ -1,15 +1,21 @@
-Incar Drive 1.0.64 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.65 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
-**Changements** (nouveau style iPhone)
-- Nouveau style « iPhone » : Réglages › Écran › Style de l’écran › iPhone. Les autres styles restent.
-- À gauche, une colonne d’icônes en carrés arrondis de couleur, comme sur l’écran d’accueil d’un iPhone : Maps, Radio, Téléphone, Applis et Réglages. En bas, la prochaine prière et la touche Accueil.
-- Au milieu, la carte en grand avec la recherche, Maison et Travail. À droite, la radio ou le média en cours, avec les dernières stations.
-- Icône Radio : un toucher relance la dernière station tout de suite, sans quitter l’accueil. Si la radio joue déjà, l’appli Radio Maroc s’ouvre.
-- Icône Maps : ouvre Google Maps (ou Waze s’il est choisi).
-- En haut, l’heure, la date, la météo et la ville, comme en Cabine. Il n’y a plus de barre en bas : tout est dans la colonne de gauche.
-- « Cabine toujours sombre » et le fond de la Cabine marchent aussi en style iPhone.
+**Changements** (retour au style Cabine, et une révision complète)
+- Le style « iPhone » de la 1.0.64 est retiré. Qui l’avait choisi retrouve la Cabine.
+- Vidéo : en roulant, toucher le titre ou la carte ouvrait quand même YouTube. La vidéo s’ouvre maintenant à l’arrêt seulement, où que l’on touche la carte ou le petit lecteur.
+- Panneaux (téléphone, trajet, réglages) : un toucher entre deux touches ne traverse plus vers la carte ou le lecteur derrière.
+- Vitesse : sans GPS (tunnel), l’ancienne vitesse disparaît après quatre secondes au lieu de rester affichée.
+- Trajet : la distance, la durée et la moyenne continuent quand Maps est devant. Avant, la moyenne pouvait être fausse. Le rappel de pause après 2 h continue aussi, et repart après un vrai arrêt.
+- Guidage avec un cadran de vitesse (Cabine, Studio) : la prochaine manœuvre s’affiche sous le temps restant. Avant, elle était cachée.
+- Trafic TomTom : le trajet coloré suit seulement une destination choisie dans Incar Drive, plus une ancienne adresse.
+- « Mes lieux » apparaissent dans « Aller à », sur la deuxième page.
+- Maison, Travail, le micro et ±10 s sont plus grands.
+- Petit lecteur du bas : la barre de progression avance.
+- Ville : redemandée après cinq minutes quand le réseau manquait au démarrage.
+- Le passage jour/nuit n’interrompt plus l’écran calme ni une adresse en cours de saisie. Un téléphone parti n’est plus affiché « Connecté ».
+- Moins de travail pour le boîtier pendant le guidage et la lecture ; code inutilisé retiré.
 
 Comprend aussi la 1.0.63 (trafic TomTom, ville, vidéo) :
 - Trafic TomTom facile à trouver : Réglages › Navigation, tout en haut, « Clé API TomTom ». Tape ou colle ta clé, puis Enregistrer. Une fois enregistrée, la ligne affiche « Clé ✓ ». Les bouchons TomTom s’affichent sur la carte OpenStreetMap, sur la route de la vue conduite et sur le trajet choisi dans l’accueil. Avec la carte Google, c’est le trafic de Google qui s’affiche sur la carte.

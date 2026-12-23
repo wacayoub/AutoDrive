@@ -5,7 +5,6 @@ import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.PendingIntent
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -19,7 +18,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Outline
-import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -64,11 +62,9 @@ import com.autodrive.radiomaroc.RadioMotion
 import com.autodrive.radiomaroc.SystemNight
 import com.autodrive.radiomaroc.WeatherIcon
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -154,9 +150,7 @@ class HomeActivity : Activity() {
      * of icons with a small player. Dark grey cards with the « Nuit » theme.
      */
     /** « Cabine »: the vehicle card, the map with its search bar, the large player and a thin dock. */
-    internal val cabin by lazy { prefs.getString(LOOK, null).let { it == CABIN || it == IPHONE } }
-    /** « iPhone »: the Cabine's workings in a car-dashboard layout, a column of app icons, the map large, the radio. */
-    internal val iphone by lazy { prefs.getString(LOOK, null) == IPHONE }
+    internal val cabin by lazy { prefs.getString(LOOK, null) == CABIN }
     /** Cabine over the driver's Android wallpaper rather than its own soft gradient. */
     private val cabinWallpaper by lazy { cabin && prefs.getString(CABIN_BACK, null) == WALLPAPER }
     /** Cabine over the Classique's sky (the default), which follows the sun and the weather. */
@@ -209,7 +203,6 @@ class HomeActivity : Activity() {
     private var fatigueUntil = 0L
     /** At the start, the unfinished trip to take up again. */
     private var islandResume: String? = null
-    private val fatigue = FatigueWatch()
     private var islandShown: String? = null
     // An accident, a slowdown, works… as Google Maps or Waze word it in their notification.
     private var islandAlert: RoadAlert? = null
@@ -249,6 +242,8 @@ class HomeActivity : Activity() {
 
     override fun attachBaseContext(newBase: Context) {
         val saved = newBase.getSharedPreferences(PREFS, MODE_PRIVATE)
+        // The « iPhone » look existed in 1.0.64 only: whoever chose it goes back to the Cabine it was built on.
+        if (saved.getString(LOOK, null) == "iphone") saved.edit().putString(LOOK, CABIN).apply()
         val night = if (nightFor(newBase, saved)) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
         val type = newBase.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
         super.attachBaseContext(newBase.createConfigurationContext(Configuration().apply { uiMode = type or night }))
@@ -262,7 +257,6 @@ class HomeActivity : Activity() {
         Fonts.init(this)
         links = AppLinks(this)
         media = MediaSessions(this, ::renderMedia).apply {
-            followActive = true
             luxeSkip = { direction -> skipFromLuxe(direction); true }
         }
         gps = GpsMonitor(this, ::renderSpeed)
@@ -286,11 +280,11 @@ class HomeActivity : Activity() {
             }
             ownMap.position(fix.latitude, fix.longitude, fix.bearing.takeIf { fix.hasBearing() && (kmh ?: 0) >= 5 }, kmh)
             followRoad(fix, kmh)
-            trip.accept(System.currentTimeMillis(), fix.latitude, fix.longitude, fix.accuracy.takeIf { fix.hasAccuracy() }, kmh)
-            watchFatigue(kmh)
+            followDrive(fix, kmh)
             followRoute(fix.latitude, fix.longitude)
-            if (System.currentTimeMillis() - lastTripSave > 30_000) saveTrip()
         }
+        // The trip and the time at the wheel go on while Maps or another app is in front.
+        RoadWatch.background = backgroundDrive
         quick = QuickSettings(this)
         dialer = Dialer(this)
         navigation = Navigation(this, prefs)
@@ -358,6 +352,7 @@ class HomeActivity : Activity() {
         TrafficAhead.changed = null
         if (::clicks.isInitialized) clicks.release()
         radioBrowser.release()
+        if (RoadWatch.background === backgroundDrive) RoadWatch.background = null
         super.onDestroy()
     }
 
@@ -555,7 +550,8 @@ class HomeActivity : Activity() {
     private var turnListener: android.hardware.SensorEventListener? = null
 
     private fun startTurnSensor() {
-        if (!cabin || turnListener != null) return
+        // Only the « Route » view turns with the car.
+        if (!cabin || roadGauge == null || turnListener != null) return
         val sensors = getSystemService(android.hardware.SensorManager::class.java) ?: return
         val gyro = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_GYROSCOPE) ?: return
         val down = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY)
@@ -609,6 +605,8 @@ class HomeActivity : Activity() {
         if (cabin && prefs.getBoolean(CABIN_DARK, false)) return
         if ((appearance != Appearance.SYSTEM && appearance != Appearance.SUN) || shownPage != Page.HOME || isFinishing || isDestroyed) return
         val wanted = (if (appearance == Appearance.SUN) sunNight(prefs) else systemNight(applicationContext)) ?: return
+        // Not over the quiet screen, nor under a dialog the driver is filling in: at the next tick after it.
+        if (quiet != null || (homeInFront && !hasWindowFocus())) return
         if (wanted != night) recreate()
     }
 
@@ -721,14 +719,8 @@ class HomeActivity : Activity() {
                 addPage(row().apply {
                     gravity = Gravity.FILL
                     // The map takes the favourites' place when chosen; they move to page 2.
-                    fun map() = if (mapOnHome()) ownMap.view() else favoritesCard()
-                    if (iphone) {
-                        // iPhone: the app icons in a column on the left, the map large, the radio on the right.
-                        addView(iphoneSidebar(), LinearLayout.LayoutParams(dp(64), -1))
-                        addView(if (mapOnHome()) withSearch(map()) else map(),
-                            LinearLayout.LayoutParams(0, -1, 1.55f).apply { marginStart = dp(8); marginEnd = dp(8) })
-                        addView(mediaCard(), LinearLayout.LayoutParams(0, -1, 1f))
-                    } else if (cabin) {
+                    fun map() = if (mapOnHome()) ownMap.view(if (studio) 68 else 8) else favoritesCard()
+                    if (cabin) {
                         // Cabine: three flat cards side by side, nearly touching: the car, the map, the player.
                         addView(speedCard(), LinearLayout.LayoutParams(0, -1, 1f))
                         addView(if (mapOnHome()) withSearch(map()) else map(),
@@ -768,14 +760,7 @@ class HomeActivity : Activity() {
                 }
                 markDots(0)
             }, LinearLayout.LayoutParams(-1, dp(if (cabin) 9 else if (studio) 10 else 14)))
-            addView(dock().apply { if (iphone) visibility = View.GONE }, LinearLayout.LayoutParams(-1, dp(if (cabin) 40 else if (studio) 44 else 46)))
-            // iPhone: no bar at the foot; the next prayer goes to the foot of the icon column.
-            iphonePrayer?.let { holder ->
-                prayerText = label("Salat", 12, text, 700).apply { gravity = Gravity.CENTER }
-                prayerDetail = label("", 10, prayerColor, 700).apply { gravity = Gravity.CENTER }
-                holder.addView(prayerText, LinearLayout.LayoutParams(-1, -2))
-                holder.addView(prayerDetail, LinearLayout.LayoutParams(-1, -2))
-            }
+            addView(dock(), LinearLayout.LayoutParams(-1, dp(if (cabin) 40 else if (studio) 44 else 46)))
         }
         panelHost = FrameLayout(this).apply { visibility = View.GONE }
         callBanner = FrameLayout(this).apply { visibility = View.GONE }
@@ -852,7 +837,7 @@ class HomeActivity : Activity() {
     internal fun enterQuiet() {
         if (quiet != null || !::screenRoot.isInitialized) return
         closePanel()
-        val mode = QuietMode(this) { quiet = null }
+        val mode = QuietMode(this) { quiet = null; followSystemTheme() }
         quiet = mode
         mode.show(screenRoot)
         mode.speed(gps.snapshot().speed.kmh, false)
@@ -966,7 +951,8 @@ class HomeActivity : Activity() {
      */
     private fun followRoute(latitude: Double, longitude: Double) {
         val key = prefs.getString(OwnMap.TRAFFIC_KEY, null)?.trim()?.takeIf { it.isNotEmpty() }
-        val target = navigation.lastTripTarget()
+        // Only when the guidance is the one started from here, not another destination chosen in Maps itself.
+        val target = navigation.lastTripTarget().takeIf { NavWatch.ownTrip }
         if (key == null || target == null || NavWatch.nav.value == null) {
             if (routeShown) { ownMap.route(emptyList()); routeShown = false }
             return
@@ -984,9 +970,20 @@ class HomeActivity : Activity() {
         }.start()
     }
 
+    /** Every fix, from this screen or from [DriveWatch] behind another app: the trip and the time at the wheel. */
+    private fun followDrive(fix: android.location.Location, kmh: Int?) {
+        RoadWatch.speed(kmh)
+        trip.accept(System.currentTimeMillis(), fix.latitude, fix.longitude, fix.accuracy.takeIf { fix.hasAccuracy() }, kmh)
+        watchFatigue(kmh)
+        if (System.currentTimeMillis() - lastTripSave > 30_000) saveTrip()
+    }
+
+    private val backgroundDrive: (android.location.Location, Int?) -> Unit = ::followDrive
+
     /** Two hours driving without a 15-minute stop: an orange « pause » in the island and one beep, every half hour. */
     private fun watchFatigue(kmh: Int?) {
         val now = System.currentTimeMillis()
+        val fatigue = RoadWatch.fatigue
         if (fatigue.check(now, kmh)) {
             val hours = fatigue.drivingMs(now) / 3_600_000L
             val minutes = (fatigue.drivingMs(now) / 60_000L) % 60
@@ -1284,8 +1281,8 @@ class HomeActivity : Activity() {
                         setOnClickListener { if (media.seekBy(delta)) handler.postDelayed({ renderProgress() }, 300) }
                     }
                     mediaJumps = row().apply {
-                        addView(jump("−10 s", -10_000, "Reculer de 10 secondes"), LinearLayout.LayoutParams(dp(54), dp(28)))
-                        addView(jump("+10 s", 10_000, "Avancer de 10 secondes"), LinearLayout.LayoutParams(dp(54), dp(28)).apply { marginStart = dp(8) })
+                        addView(jump("−10 s", -10_000, "Reculer de 10 secondes"), LinearLayout.LayoutParams(dp(58), dp(36)))
+                        addView(jump("+10 s", 10_000, "Avancer de 10 secondes"), LinearLayout.LayoutParams(dp(58), dp(36)).apply { marginStart = dp(8) })
                     }
                     addView(mediaJumps, wrap())
                     mediaTotal = label("", 11, muted, 600).apply { gravity = Gravity.END }
@@ -1324,10 +1321,12 @@ class HomeActivity : Activity() {
 
     /** Opens the video's own app (YouTube, ReVanced…) to see the picture move: parked only, the sound goes on anyway. */
     private fun watchVideo() {
-        val moving = (gps.snapshot().speed.kmh ?: 0) >= TripMeter.MOVING_KMH
-        if (moving) Toast.makeText(this, "La vidéo se regarde à l’arrêt. Le son continue ici.", Toast.LENGTH_LONG).show()
-        else openMediaSource()
+        if (RoadWatch.moving()) Toast.makeText(this, "La vidéo se regarde à l’arrêt. Le son continue ici.", Toast.LENGTH_LONG).show()
+        else mediaSource?.let(packageManager::getLaunchIntentForPackage)?.let(::startSafely)
     }
+
+    /** What plays is a video (a wide picture): its app opens only when parked, wherever the card is touched. */
+    private var mediaIsVideo = false
     private var mediaText: View? = null
     private lateinit var mediaWide: ImageView
     private lateinit var mediaProgress: View
@@ -1336,19 +1335,25 @@ class HomeActivity : Activity() {
     private lateinit var mediaTotal: TextView
     private lateinit var mediaJumps: View
     private val progressTick = Runnable { renderProgress() }
+    private var progressState: MediaState? = null
 
     /** The progress line of the media card, ticking each second while a video or a song with a length plays. */
-    private fun renderProgress(state: MediaState = media.snapshot()) {
+    private fun renderProgress(shown: MediaState = progressState ?: media.snapshot()) {
         if (!::mediaProgress.isInitialized) return
         handler.removeCallbacks(progressTick)
+        // Each second only the position is asked again, not the title and the picture.
+        val state = media.moved(shown)
+        progressState = state
         val hasMedia = state.source != null && (state.title != null || state.playing)
         val known = hasMedia && state.durationMs > 0 && state.positionMs >= 0
         mediaProgress.visibility = if (known) View.VISIBLE else View.GONE
+        dockTrack?.visibility = if (known) View.VISIBLE else View.GONE
         if (!known) return
+        dockTrack?.fraction = state.positionMs.toFloat() / state.durationMs
         mediaBar.fraction = state.positionMs.toFloat() / state.durationMs
         mediaElapsed.text = clock(state.positionMs)
         mediaTotal.text = clock(state.durationMs)
-        mediaJumps.visibility = if (media.seekable()) View.VISIBLE else View.INVISIBLE
+        mediaJumps.visibility = if (state.supports(PlaybackState.ACTION_SEEK_TO)) View.VISIBLE else View.INVISIBLE
         if (state.playing && homeInFront) handler.postDelayed(progressTick, 1_000)
     }
 
@@ -1873,10 +1878,10 @@ class HomeActivity : Activity() {
         // The trip to offer again at the next start: guided until now, forgotten once it ends near the destination.
         val now = System.currentTimeMillis()
         if (nav != null) {
-            if (now - prefs.getLong(TRIP_GUIDED_AT, 0L) > 60_000) prefs.edit().putLong(TRIP_GUIDED_AT, now).apply()
+            if (NavWatch.ownTrip && now - prefs.getLong(TRIP_GUIDED_AT, 0L) > 60_000) prefs.edit().putLong(TRIP_GUIDED_AT, now).apply()
             if (islandResume != null) { islandResume = null; renderIsland() }
         } else {
-            if (lastNav != null && (Navigation.meters(lastNav?.distance) ?: Double.MAX_VALUE) < 800) navigation.tripArrived()
+            if (lastNav != null && NavWatch.ownTrip && (Navigation.meters(lastNav?.distance) ?: Double.MAX_VALUE) < 800) navigation.tripArrived()
             if (routeShown) { ownMap.route(emptyList()); routeShown = false }
             routeAt = 0L
         }
@@ -2267,61 +2272,6 @@ class HomeActivity : Activity() {
      * The Cabine dock: thin and plain, like the reference cabin: home and the weather on the left, the keys and the
      * driver's apps as bare icons in the middle, the player in a white pill and the next prayer on the right.
      */
-    private var iphonePrayer: LinearLayout? = null
-
-    /** iPhone: app icons in rounded squares of colour, as on a phone's home screen, with the home key at the foot. */
-    private fun iphoneSidebar() = column().apply {
-        gravity = Gravity.CENTER_HORIZONTAL
-        background = glass()
-        setPadding(0, dp(10), 0, dp(8))
-        fun tile(icon: Int, title: String, top: Int, bottom: Int, action: () -> Unit) = FrameLayout(context).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom)).apply {
-                cornerRadius = dp(12).toFloat()
-            }
-            elevation = dp(2).toFloat()
-            addView(ImageView(context).apply {
-                setImageResource(icon)
-                imageTintList = ColorStateList.valueOf(Color.WHITE)
-            }, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
-            contentDescription = title
-            setOnClickListener { action() }
-            RadioMotion.pressScale(this, .88f)
-        }
-        listOf(
-            tile(R.drawable.ic_home_maps, "Maps", 0xFF5FD38D.toInt(), 0xFF1E9BF0.toInt()) { closePanel(); openNavigation() },
-            tile(R.drawable.ic_home_radio, "Radio", 0xFFFF6B5E.toInt(), 0xFFE0245E.toInt()) { closePanel(); playRadio() },
-            tile(R.drawable.ic_home_phone, "Téléphone", 0xFF6EE27A.toInt(), 0xFF22B14C.toInt()) { dialer.show() },
-            tile(R.drawable.ic_home_apps, "Applis", 0xFF8E8CF8.toInt(), 0xFF5856D6.toInt()) { showApps(editing = false) },
-            tile(R.drawable.ic_home_settings, "Réglages", 0xFFA9AFB8.toInt(), 0xFF6D737C.toInt()) { showSettings() },
-        ).forEachIndexed { index, view ->
-            addView(view, LinearLayout.LayoutParams(dp(44), dp(44)).apply { if (index > 0) topMargin = dp(9) })
-        }
-        addView(View(context), LinearLayout.LayoutParams(1, 0, 1f))
-        iphonePrayer = column().apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            contentDescription = "Prochaine prière"
-        }
-        addView(iphonePrayer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
-        addView(ImageView(context).apply {
-            setImageResource(R.drawable.ic_home_home)
-            imageTintList = ColorStateList.valueOf(text)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            background = pressable(GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(getColor(R.color.home_chip)) }, 12)
-            contentDescription = "Accueil"
-            setOnClickListener { closePanel(); pager.show(0) }
-        }, LinearLayout.LayoutParams(dp(40), dp(40)))
-    }
-
-    /** The radio: shown in its app when it already plays, else the last station again straight away. */
-    private fun playRadio() {
-        if (packageManager.getLaunchIntentForPackage(RADIO_PACKAGE) == null) {
-            Toast.makeText(this, "Radio Maroc & Coran n’est pas installée.", Toast.LENGTH_LONG).show()
-            return
-        }
-        val playing = media.snapshot().let { it.source == RADIO_PACKAGE && it.playing }
-        if (playing || !mediaResume.play(RADIO_PACKAGE, media.live())) openRadio()
-    }
-
     private fun cabinDock() = row().apply {
         dockBar = this
         gravity = Gravity.CENTER_VERTICAL
@@ -2886,7 +2836,6 @@ class HomeActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
     }
 
-    private var topSpeed: TextView? = null
     private var dockTrack: MediaTrack? = null
     private lateinit var cabinTrack: MediaTrack
     private lateinit var cabinElapsed: TextView
@@ -3144,15 +3093,15 @@ class HomeActivity : Activity() {
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_home_mic)
                 imageTintList = ColorStateList.valueOf(text)
-                setPadding(dp(5), dp(5), dp(5), dp(5))
-                background = pressable(null, 14)
+                setPadding(dp(9), dp(9), dp(9), dp(9))
+                background = pressable(null, 19)
                 contentDescription = "Dicter une destination"
                 setOnClickListener { dictateDestination() }
-            }, LinearLayout.LayoutParams(dp(28), dp(28)))
+            }, LinearLayout.LayoutParams(dp(38), dp(38)))
             contentDescription = "Rechercher une destination"
             setOnClickListener { openNavigation() }
         }
-        addView(search, FrameLayout.LayoutParams(-1, dp(36), Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
+        addView(search, FrameLayout.LayoutParams(-1, dp(40), Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
         // Home and work one tap away, under the bar: the address set in Réglages, else the place saved as Home or Work
         // in the driver's Google Maps (or Waze) account.
         val places = row().apply {
@@ -3169,13 +3118,13 @@ class HomeActivity : Activity() {
                         setImageResource(place.icon)
                         imageTintList = ColorStateList.valueOf(studioBlue)
                     }, LinearLayout.LayoutParams(dp(14), dp(14)))
-                    addView(label(place.label, 11, text, 700), wrap().apply { marginStart = dp(5) })
+                    addView(label(place.label, 13, text, 700), wrap().apply { marginStart = dp(5) })
                     contentDescription = "Aller à ${place.label}"
                     setOnClickListener { goTo(place) }
-                }, LinearLayout.LayoutParams(-2, dp(26)).apply { marginEnd = dp(6) })
+                }, LinearLayout.LayoutParams(-2, dp(36)).apply { marginEnd = dp(8) })
             }
         }
-        addView(places, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(10), dp(50), 0, 0) })
+        addView(places, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(54), 0, 0) })
         searchViews = listOf(search, places)
         addView(guideBanner(), FrameLayout.LayoutParams(-1, dp(54), Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
     }
@@ -3261,7 +3210,11 @@ class HomeActivity : Activity() {
         addView(card {
             addView(caps("Aller à", muted))
             suggestPlaces = column()
-            addView(suggestPlaces, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(4) })
+            addView(ScrollView(context).apply {
+                isVerticalScrollBarEnabled = false
+                isVerticalFadingEdgeEnabled = true
+                addView(suggestPlaces)
+            }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(4) })
             addView(caps("Autour de moi", muted), wrap().apply { topMargin = dp(6) })
             QuickSearch.entries.chunked(2).forEach { pair ->
                 addView(row().apply {
@@ -3354,7 +3307,13 @@ class HomeActivity : Activity() {
                 val own = destination(p)
                 list.addView(place(p.icon, p.label, own?.let(::describe) ?: "Enregistré dans ${navigation.app().label}") { goTo(p) })
             }
-            recentDestinations().forEach { target ->
+            val mine = myPlaces()
+            mine.forEach { saved ->
+                list.addView(place(R.drawable.ic_home_location, saved.name, describe(saved.number)) {
+                    if (!navigation.goTo(saved.number)) navMissing()
+                })
+            }
+            recentDestinations().filter { target -> mine.none { it.number == target } }.forEach { target ->
                 list.addView(place(R.drawable.ic_home_location, target, "Récemment") {
                     if (navigation.goTo(target)) rememberDestination(target) else navMissing()
                 })
@@ -3382,6 +3341,7 @@ class HomeActivity : Activity() {
     @Volatile private var placeName: String? = null
     private var placeAt: Pair<Double, Double>? = null
     private var placeAsked = false
+    private var placeRetryAt = 0L
 
     /** The town of the weather: where the car is when known, else the city chosen in Réglages. */
     private fun placeLabel(): String = placeName ?: info.city.value.label
@@ -3391,7 +3351,8 @@ class HomeActivity : Activity() {
      * else the nearest city of the list within 40 km. Only the position is sent, as for the weather.
      */
     private fun locatePlace(latitude: Double, longitude: Double) {
-        val last = placeAt
+        if (!cabin) return // The only style that shows the town.
+        val last = placeAt?.takeIf { placeRetryAt == 0L || android.os.SystemClock.elapsedRealtime() < placeRetryAt }
         if (last != null && distanceKm(last.first, last.second, latitude, longitude) < 5) return
         if (placeAsked) return
         placeAt = latitude to longitude
@@ -3402,11 +3363,14 @@ class HomeActivity : Activity() {
                 else @Suppress("DEPRECATION") android.location.Geocoder(this, Locale.FRENCH)
                     .getFromLocation(latitude, longitude, 1)?.firstOrNull()
                     ?.let { it.locality ?: it.subAdminArea }?.takeIf { it.isNotBlank() }
-            }.getOrNull() ?: RadioCity.entries.minByOrNull { distanceKm(it.latitude, it.longitude, latitude, longitude) }
+            }.getOrNull()
+            // No answer (often no network yet at the start): the nearest city meanwhile, and asked again in five minutes.
+            val near = town ?: RadioCity.entries.minByOrNull { distanceKm(it.latitude, it.longitude, latitude, longitude) }
                 ?.takeIf { distanceKm(it.latitude, it.longitude, latitude, longitude) <= 40 }?.label
             runOnUiThread {
                 placeAsked = false
-                if (town != null) placeName = town
+                placeRetryAt = if (town == null) android.os.SystemClock.elapsedRealtime() + 5 * 60_000L else 0L
+                placeName = near
                 if (!isFinishing && ::weatherDetail.isInitialized) renderWeather()
             }
         }.start()
@@ -3461,11 +3425,6 @@ class HomeActivity : Activity() {
         val state = gps.snapshot()
         gauge.setSpeed(state.speed.kmh)
         roadGauge?.heading(state.bearing)
-        topSpeed?.let { view ->
-            val kmh = state.speed.kmh
-            view.text = kmh?.toString() ?: "—"
-            view.setTextColor(if (kmh != null && activeLimit()?.let { kmh > it } == true) 0xFFE5262E.toInt() else text)
-        }
         altitudeText.text = state.altitude?.let { "≈ $it m" }.orEmpty()
         val message = when (state.status) {
             "Precise location off" -> "Localisation précise désactivée"
@@ -3610,13 +3569,10 @@ class HomeActivity : Activity() {
         cameraBadge.text = listOfNotNull("Radar ${(meters / 10) * 10} m", camera.limit?.let { "$it" }).joinToString(" · ")
         islandCamera = cameraBadge.text.toString()
         // The « Route » card draws the camera on the roadside itself: no badge over it.
-        roadGauge?.let {
-            it.camera(meters, camera.limit)
-            cameraBadge.visibility = View.GONE
-        }
+        roadGauge?.camera(meters, camera.limit)
+        cameraBadge.visibility = if (roadGauge == null) View.VISIBLE else View.GONE
         renderRoadCorner()
         renderIsland()
-        cameraBadge.visibility = View.VISIBLE
         if (RoadWatch.warnedCamera != camera) {
             RoadWatch.warnedCamera = camera
             RoadWatch.beep(600)
@@ -3629,14 +3585,6 @@ class HomeActivity : Activity() {
     private fun hours(ms: Long): String {
         val minutes = ms / 60_000
         return if (minutes < 60) "$minutes min" else "${minutes / 60} h ${(minutes % 60).toString().padStart(2, '0')}"
-    }
-
-    /** Time since the trip started (the head unit starting with the car), then distance and average. */
-    private fun tripSummary(): String {
-        val current = trip.trip
-        val elapsed = current.startedAt.takeIf { it > 0 }?.let { System.currentTimeMillis() - it }?.coerceAtLeast(0) ?: 0
-        return listOfNotNull("Trajet ${hours(elapsed)}", kilometres(current.meters),
-            current.averageKmh?.let { "moy. $it km/h" }).joinToString(" · ")
     }
 
     private var tripValues: (() -> Unit)? = null
@@ -3930,6 +3878,7 @@ class HomeActivity : Activity() {
         if (::mediaWide.isInitialized) {
             // A wide picture (a video) goes large under the title; a square cover stays beside it.
             val wide = art != null && art.width > art.height * 1.2f
+            mediaIsVideo = wide && state.source != RADIO_PACKAGE
             mediaWide.setImageBitmap(if (wide) art else null)
             mediaWide.visibility = if (wide) View.VISIBLE else View.GONE
             mediaWatch?.visibility = if (wide && mediaSource != null) View.VISIBLE else View.GONE
@@ -3981,8 +3930,8 @@ class HomeActivity : Activity() {
     } ?: "Média"
 
     private fun openMediaSource() {
-        val source = mediaSource ?: return
-        packageManager.getLaunchIntentForPackage(source)?.let(::startSafely)
+        if (mediaIsVideo) return watchVideo()
+        packageManager.getLaunchIntentForPackage(mediaSource ?: return)?.let(::startSafely)
     }
 
     private fun openMediaAccess() {
@@ -4117,6 +4066,9 @@ class HomeActivity : Activity() {
 
     internal fun openPanel(page: Page, content: View) {
         panelHost.removeAllViews()
+        // A touch between the panel's keys stays in the panel: it must not reach the map or the player behind it.
+        @Suppress("ClickableViewAccessibility")
+        content.setOnTouchListener { _, _ -> true }
         panelHost.addView(content, FrameLayout.LayoutParams(-1, -1))
         panelHost.visibility = View.VISIBLE
         panelHost.alpha = 0f
@@ -4158,7 +4110,11 @@ class HomeActivity : Activity() {
     /** Every app of the head unit; in edit mode a tap adds or removes a favourite instead of opening it. */
     private fun showApps(editing: Boolean, dock: Boolean = false) {
         val apps = links.apps()
-        fun chosen(app: Launchable) = (if (dock) dockAppList() else favorites()).any { it.component == app.component }
+        // Read once and after each change: every read lists all the head unit's apps.
+        fun read() = (if (dock) dockAppList() else favorites()).map { it.component }.toSet()
+        var chosen = if (editing) read() else emptySet()
+        // With the map in the middle, the Cabine shows no favourites card.
+        val favourites = !(cabin && mapOnHome())
         openPanel(Page.APPS, column().apply {
             background = sheet()
             setPadding(dp(16), dp(12), dp(16), dp(10))
@@ -4166,7 +4122,8 @@ class HomeActivity : Activity() {
                 when {
                     dock -> "Touche une appli pour l’ajouter à la barre du bas ou l’en retirer · $DOCK_SIZE au maximum"
                     editing -> "Touche une appli pour l’ajouter ou la retirer · 6 au maximum"
-                    else -> "Garde le doigt sur une appli pour l’ajouter aux favoris ou à la barre du bas"
+                    favourites -> "Garde le doigt sur une appli pour l’ajouter aux favoris ou à la barre du bas"
+                    else -> "Garde le doigt sur une appli pour l’ajouter à la barre du bas"
                 }))
             addView(GridView(context).apply {
                 numColumns = if (resources.configuration.screenWidthDp >= 700) 6 else 4
@@ -4179,12 +4136,12 @@ class HomeActivity : Activity() {
                     override fun getItemId(position: Int) = position.toLong()
                     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                         val app = apps[position]
-                        val toggle = { if (dock) toggleDockApp(app) else toggleFavorite(app); notifyDataSetChanged() }
+                        val toggle = { if (dock) toggleDockApp(app) else toggleFavorite(app); chosen = read(); notifyDataSetChanged() }
                         return appTile(app, compact = false, plain = true) { anchor ->
                             if (editing) toggle() else PopupMenu(this@HomeActivity, anchor).apply {
                                 val favorite = favorites().any { it.component == app.component }
                                 val docked = dockAppList().any { it.component == app.component }
-                                menu.add(if (favorite) "Retirer des favoris" else "Ajouter aux favoris")
+                                if (favourites) menu.add(if (favorite) "Retirer des favoris" else "Ajouter aux favoris")
                                 menu.add(if (docked) "Retirer de la barre du bas" else "Ajouter à la barre du bas")
                                 setOnMenuItemClickListener { item ->
                                     if (item.title.toString().contains("favoris")) toggleFavorite(app) else toggleDockApp(app)
@@ -4195,7 +4152,7 @@ class HomeActivity : Activity() {
                         }.apply {
                             if (editing) {
                                 setOnClickListener { toggle() }
-                                alpha = if (chosen(app)) 1f else .5f
+                                alpha = if (app.component in chosen) 1f else .5f
                             }
                             layoutParams = ViewGroup.LayoutParams(-1, dp(98))
                         }
@@ -4290,8 +4247,8 @@ class HomeActivity : Activity() {
 
     private fun LinearLayout.screenSettings() {
         section("Style de l’écran")
-        pick(listOf(CLASSIC, STUDIO, CABIN, IPHONE), if (iphone) IPHONE else if (cabin) CABIN else if (studio) STUDIO else CLASSIC,
-            { when (it) { STUDIO -> "Studio"; CABIN -> "Cabine"; IPHONE -> "iPhone"; else -> "Classique" } }, { null }) {
+        pick(listOf(CLASSIC, STUDIO, CABIN), if (cabin) CABIN else if (studio) STUDIO else CLASSIC,
+            { when (it) { STUDIO -> "Studio"; CABIN -> "Cabine"; else -> "Classique" } }, { null }) {
             prefs.edit().putString(LOOK, it).apply()
         }
         section("Thème")
@@ -4659,7 +4616,7 @@ class HomeActivity : Activity() {
          */
         fun nightFor(context: Context, saved: SharedPreferences = context.getSharedPreferences(PREFS, MODE_PRIVATE)): Boolean {
             // Cabine « toujours sombre », like the reference cabin's black screen, whatever the theme says.
-            if (saved.getString(LOOK, null).let { it == CABIN || it == IPHONE } && saved.getBoolean(CABIN_DARK, false)) return true
+            if (saved.getString(LOOK, null) == CABIN && saved.getBoolean(CABIN_DARK, false)) return true
             val appearance = Appearance.restore(saved)
             appearance.night?.let { return it == Configuration.UI_MODE_NIGHT_YES }
             return (if (appearance == Appearance.SUN) sunNight(saved) else systemNight(context)) ?: false
@@ -4713,7 +4670,6 @@ class HomeActivity : Activity() {
         const val CLASSIC = "classic"
         const val STUDIO = "studio"
         const val CABIN = "cabin"
-        const val IPHONE = "iphone"
         const val CABIN_BACK = "cabin_back"
         const val INVERT_TURNS = "invert_turns"
         const val CABIN_DARK = "cabin_dark"

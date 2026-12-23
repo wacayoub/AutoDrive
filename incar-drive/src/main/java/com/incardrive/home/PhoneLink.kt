@@ -88,6 +88,8 @@ internal class PhoneLink(private val home: HomeActivity) {
     fun start() {
         if (listening || !bluetoothPermitted() || adapter == null) return
         listening = true
+        // A phone may have left while another app was in front: asked again below.
+        connected.clear()
         val filter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)

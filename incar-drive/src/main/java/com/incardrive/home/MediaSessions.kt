@@ -27,7 +27,6 @@ internal data class MediaState(
     /** What the station airs now, as Radio Maroc & Coran shares it: the programme, its hours and where it comes from. */
     val programme: String? = null,
     val programmeHours: String? = null,
-    val programmeSource: String? = null,
 ) {
     fun supports(action: Long) = actions and action != 0L
 }
@@ -38,10 +37,7 @@ internal class MediaSessions(context: Context, private val changed: () -> Unit) 
     private val listenerComponent = ComponentName(context, MediaAccessService::class.java)
     private var controller: MediaController? = null
     private var available: List<MediaController> = emptyList()
-    private var packageName: String? = null
     private var observing = false
-    /** Follow whichever app plays now (the home screen) instead of the one chosen with [select]. */
-    var followActive = false
 
     /**
      * Luxe Radio, picked in Radio Maroc & Coran, plays in Luxe Radio's own app, so its session is the one in front.
@@ -96,21 +92,28 @@ internal class MediaSessions(context: Context, private val changed: () -> Unit) 
         connect()
     }
 
-    fun select(name: String?) {
-        packageName = name
-        connect()
-    }
-
     private fun connect() {
         // Android lists the most recently active session first.
-        val next = if (followActive) {
-            available.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: available.firstOrNull()
-        } else available.firstOrNull { it.packageName == packageName }
+        val next = available.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: available.firstOrNull()
         if (controller?.sessionToken == next?.sessionToken) return
         controller?.unregisterCallback(callback)
         controller = next
         next?.registerCallback(callback)
     }
+
+    /** Where [playback] is now in something [duration] long, or -1. */
+    private fun positionIn(playback: PlaybackState?, duration: Long): Long {
+        val position = playback?.position ?: return -1
+        if (duration <= 0 || position < 0) return -1
+        val updatedAt = playback.lastPositionUpdateTime
+        val elapsed = if (playback.state == PlaybackState.STATE_PLAYING && updatedAt > 0)
+            (SystemClock.elapsedRealtime() - updatedAt).coerceAtLeast(0L) else 0L
+        return (position + (elapsed * playback.playbackSpeed).toLong()).coerceIn(0, duration)
+    }
+
+    /** [state] with its position brought up to now. */
+    fun moved(state: MediaState): MediaState =
+        if (state.durationMs <= 0) state else state.copy(positionMs = positionIn(controller?.playbackState, state.durationMs))
 
     fun snapshot(): MediaState {
         if (!hasAccess()) return MediaState(status = "Media access is off")
@@ -119,12 +122,6 @@ internal class MediaSessions(context: Context, private val changed: () -> Unit) 
         val playback = current.playbackState
         val playing = playback?.state == PlaybackState.STATE_PLAYING
         val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-        val position = playback?.position ?: -1L
-        val updatedAt = playback?.lastPositionUpdateTime ?: 0L
-        val elapsed = (SystemClock.elapsedRealtime() - updatedAt).coerceAtLeast(0L)
-        val progress = if (playing && position >= 0 && updatedAt > 0) {
-            position + (elapsed * playback!!.playbackSpeed).toLong()
-        } else position
         val status = when (playback?.state) {
             PlaybackState.STATE_PLAYING -> "Playing"
             PlaybackState.STATE_PAUSED -> "Paused"
@@ -149,13 +146,12 @@ internal class MediaSessions(context: Context, private val changed: () -> Unit) 
             metadata?.description?.iconBitmap,
             status, (playback?.actions ?: 0) or (if (luxe) PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS else 0),
             playing, duration,
-            if (duration > 0 && progress >= 0) progress.coerceIn(0, duration) else -1,
+            positionIn(playback, duration),
             favorites,
             if (luxe) RADIO else current.packageName,
             if (luxe) LUXE_STATION else metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)?.takeIf { it.isNotBlank() },
             programme,
             extras?.getString("$RADIO.PROGRAMME_HOURS")?.takeIf { programme != null && it.isNotBlank() },
-            extras?.getString("$RADIO.PROGRAMME_SOURCE")?.takeIf { programme != null && it.isNotBlank() },
         )
     }
 

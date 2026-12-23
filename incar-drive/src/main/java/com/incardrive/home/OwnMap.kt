@@ -65,7 +65,8 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
     private lateinit var guideText: TextView
     private lateinit var guideEta: TextView
 
-    fun view(): View = with(home) {
+    /** [guideTop]: how far down the turn strip sits, under the time left where the look shows it at the top of the map. */
+    fun view(guideTop: Int = 8): View = with(home) {
         FrameLayout(this).apply {
             background = glass()
             clipToOutline = true
@@ -148,7 +149,7 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
                 visibility = View.GONE
                 setOnClickListener { open() }
             }
-            addView(guide, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
+            addView(guide, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(8), dp(guideTop), dp(8), 0) })
             fun pill(title: String) = label(title, 12, home.text, 700).apply {
                 maxLines = 1
                 setPadding(dp(10), dp(5), dp(10), dp(5))
@@ -318,7 +319,6 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
         private val memory = object : LruCache<String, Bitmap>(48) {}
         private val loading = HashSet<String>()
         private val failed = HashMap<String, Long>()
-        private val pool = Executors.newFixedThreadPool(2) { Thread(it, "osm-tiles").apply { isDaemon = true } }
         private val main = Handler(Looper.getMainLooper())
         private val folder = File(context.cacheDir, "osm")
         private val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
@@ -646,6 +646,8 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
     }
 
     companion object {
+        /** Shared by every map view: a rebuilt screen keeps the same two threads. */
+        private val pool = Executors.newFixedThreadPool(2) { Thread(it, "osm-tiles").apply { isDaemon = true } }
         /** The driver's own TomTom key for the traffic layer, typed once in the settings; none = no traffic. */
         const val TRAFFIC_KEY = "traffic_key"
         const val HEADING_UP = "map_heading_up"

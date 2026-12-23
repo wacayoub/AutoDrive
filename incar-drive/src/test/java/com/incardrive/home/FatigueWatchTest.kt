@@ -38,4 +38,14 @@ class FatigueWatchTest {
         watch.drive(101 * minute, 104 * minute, kmh = 0)
         assertTrue(watch.drive(105 * minute, 125 * minute))
     }
+
+    @Test
+    fun aLongSilenceIsABreak() {
+        val watch = FatigueWatch()
+        for (minute in 0L..100L) assertFalse(watch.check(minute * 60_000L, 80))
+        // Parked an hour with the head unit asleep, then on the road again.
+        assertFalse(watch.check(165 * 60_000L, 80))
+        assertFalse(watch.check(166 * 60_000L, 80))
+        assertEquals(60_000L, watch.drivingMs(166 * 60_000L))
+    }
 }

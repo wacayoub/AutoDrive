@@ -32,7 +32,7 @@
     <queries>
         <!-- Google Play services, which draws Google's map on the home card. -->
         <package android:name="com.google.android.gms" />
-        <!-- Media apps (music, radio, podcasts), for the Cabine's « Applis » tab. -->
+        <!-- Media apps (music, radio, podcasts), to play the last one again (MediaResume). -->
         <intent>
             <action android:name="android.media.browse.MediaBrowserService" />
         </intent>
@@ -55,10 +55,6 @@
         <intent>
             <action android:name="android.intent.action.DIAL" />
             <data android:scheme="tel" />
-        </intent>
-        <!-- Media apps, to play the last one again (MediaResume). -->
-        <intent>
-            <action android:name="android.media.browse.MediaBrowserService" />
         </intent>
         <intent>
             <action android:name="android.intent.action.MEDIA_BUTTON" />

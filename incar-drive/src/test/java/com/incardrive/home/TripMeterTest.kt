@@ -75,4 +75,22 @@ class TripMeterTest {
         assertEquals(trip, Trip.decode(trip.encode()))
         assertNull(Trip.decode("broken"))
     }
+
+    @Test
+    fun aDriveWithoutFixesCountsItsTimeToo() {
+        val meter = TripMeter(null)
+        val lat = drive(meter, 0, 300, 60)
+        // 25 minutes at 60 km/h without a fix: 25 km further on.
+        meter.accept(300_000L + 25 * 60_000L, lat + 25_000 / 111_195.0, -7.6, 5f, 60)
+        assertEquals(60.0, meter.trip.averageKmh!!.toDouble(), 3.0)
+    }
+
+    @Test
+    fun aParkedGapAddsNoTime() {
+        val meter = TripMeter(null)
+        val lat = drive(meter, 0, 120, 60)
+        val before = meter.trip.movingMs
+        meter.accept(120_000L + 30 * 60_000L, lat + 0.0002, -7.6, 5f, 0)
+        assertEquals(before, meter.trip.movingMs)
+    }
 }

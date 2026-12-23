@@ -74,7 +74,10 @@ internal class TripMeter(restored: Trip?) {
         anchor = fix
         // A jump faster than 250 km/h is a bad fix, not driving.
         if (seconds <= 0 || step / seconds > 70) return
-        trip = trip.copy(meters = trip.meters + step, lastMoveAt = now)
+        // Fixes missing on the way (a tunnel, the GPS stopped): the distance counts, so its time does too.
+        val gap = if (last != null) now - last.at else 0
+        val driven = if (gap > MAX_GAP_MS && step / (gap / 1000.0) * 3.6 >= MOVING_KMH) gap else 0
+        trip = trip.copy(meters = trip.meters + step, movingMs = trip.movingMs + driven, lastMoveAt = now)
     }
 
     companion object {
