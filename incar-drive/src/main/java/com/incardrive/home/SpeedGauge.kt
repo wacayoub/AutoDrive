@@ -187,10 +187,13 @@ internal class LimitSign(context: Context) : View(context) {
         typeface = Fonts.get(700)
     }
 
+    /** The Cabine's road shows the sign itself, beside its speed. */
+    var drawnByGauge = false
+
     var limit: Int? = null
         set(value) {
             field = value
-            visibility = if (value == null) GONE else VISIBLE
+            visibility = if (value == null || drawnByGauge) GONE else VISIBLE
             contentDescription = value?.let { "Alerte à $it km/h" }
             invalidate()
         }

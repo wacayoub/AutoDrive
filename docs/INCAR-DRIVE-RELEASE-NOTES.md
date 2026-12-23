@@ -1,8 +1,14 @@
-Incar Drive 1.0.66 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.67 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
-**Changements** (fluidité)
+**Changements** (vitesse façon Tesla, style Cabine)
+- La vitesse s’affiche en très grand chiffre simple, sans cadre, en haut de la route, avec « km/h » en petit dessous.
+- Le panneau de limitation est juste à côté. Au-dessus de la limite, le chiffre passe au rouge.
+- Pendant un trajet, l’instruction reste à gauche et la vitesse passe à droite.
+- « À l’arrêt » et les minutes s’affichent au centre, sous la vitesse.
+
+Comprend aussi la 1.0.66 (fluidité) :
 - Un balayage rapide change de page. Avant, commencé sur un logo de radio, il pouvait lancer cette radio.
 - « LIVE » ne s’affiche plus pour une récitation du Coran enregistrée.
 - La carte Google s’arrête de travailler quand Maps ou une autre appli est devant.

@@ -1579,7 +1579,7 @@ class HomeActivity : Activity() {
             addView(altitudeText, LinearLayout.LayoutParams(-1, -2))
             if (studio) visibility = View.GONE
         }, FrameLayout.LayoutParams(dp(90), -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(12), dp(10), 0, 0) })
-        limitSign = LimitSign(context).apply { limit = activeLimit() }
+        limitSign = LimitSign(context).apply { drawnByGauge = cabin && road; limit = activeLimit() }
         addView(limitSign,
             // Cabine: in the upper left, where the reference cabin shows its round signs.
             FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP or if (cabin) Gravity.START else Gravity.END)

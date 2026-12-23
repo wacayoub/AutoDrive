@@ -724,20 +724,19 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         valueEdge.strokeWidth = size * .09f
         valueEdge.color = if (dark || over) 0x8C0B1018.toInt() else 0x99FFFFFF.toInt()
         if (!flat) canvas.drawText(figure, speedX, baseline, valueEdge)
-        // Cabine: the speed in a dark tile in the card's upper right corner, large enough to read at a glance.
-        if (vehicle && flat) drawCornerSpeed(canvas, figure, w, over)
+        if (vehicle && flat) drawPlainSpeed(canvas, figure, w, over, guiding)
         else canvas.drawText(figure, speedX, baseline, valuePaint)
-        if (flat && vehicle && !guiding) drawStopped(canvas, baseline)
+        if (flat && vehicle && !guiding) drawStopped(canvas, w)
         if (flat) { if (guiding) drawPill(canvas, turn, arriving) } else if (!guiding) {
             unitPaint.textSize = 10 * density
             canvas.drawText("KM/H", cx, baseline + 13 * density, unitPaint)
         } else drawPill(canvas, turn, arriving)
         // Cabine: under the speed (and « À l'arrêt »), off the road.
         traffic?.let { drawTraffic(canvas, it, w, when {
+            vehicle && flat -> (if (guiding) 94 else 86) * density
             guiding -> 54 * density
-            vehicle && flat -> 50 * density
             else -> horizon + 8 * density
-        }, !guiding && !(vehicle && flat)) }
+        }, !guiding || (vehicle && flat)) }
         if (footer > 0f) canvas.restore()
 
         when {
@@ -1757,43 +1756,53 @@ internal class RoadGauge(context: Context, private val accent: Int, private val 
         canvas.drawText("${(metres / 10) * 10} m", x + 10 * density, y + 3 * density, textPaint)
     }
 
-    /** Cabine: the speed, white (red above the limit) on a dark tile in the upper right corner, « km/h » under it. */
-    private fun drawCornerSpeed(canvas: Canvas, figure: String, w: Float, over: Boolean) {
-        val right = w - 8 * density
-        val top = 8 * density
-        val wide = 70 * density
-        rect.set(right - wide, top, right, top + 52 * density)
-        arrowPaint.shader = null
-        arrowPaint.color = 0xE60B1018.toInt()
-        canvas.drawRoundRect(rect, 12 * density, 12 * density, arrowPaint)
-        if (over) {
-            linePaint.color = alert
-            linePaint.strokeWidth = 1.6f * density
-            canvas.drawRoundRect(rect, 12 * density, 12 * density, linePaint)
-        }
-        val cx = right - wide / 2
+    /**
+     * Cabine: the speed as on a Tesla's screen: one large plain figure with nothing around it, « km/h » small and grey
+     * under it, and the road's limit as its sign beside it. Red past the limit. In the middle of the card, or on the
+     * right while the instruction holds the left.
+     */
+    private fun drawPlainSpeed(canvas: Canvas, figure: String, w: Float, over: Boolean, guiding: Boolean) {
+        val x = if (guiding) w * .74f else w / 2f
         textPaint.textAlign = Paint.Align.CENTER
-        textPaint.typeface = Fonts.get(800)
-        textPaint.textSize = 30 * density
-        textPaint.color = if (over) alert else Color.WHITE
-        canvas.drawText(figure, cx, top + 32 * density, textPaint)
         textPaint.typeface = Fonts.get(600)
-        textPaint.textSize = 10 * density
-        textPaint.color = 0xCCFFFFFF.toInt()
-        canvas.drawText("km/h", cx, top + 46 * density, textPaint)
+        textPaint.letterSpacing = -.04f
+        textPaint.textSize = (if (guiding) 48 else 66) * density
+        // By day the pale red would wash out on the white card.
+        textPaint.color = if (!over) ink else if (dark) alert else 0xFFD81E27.toInt()
+        canvas.drawText(figure, x, (if (guiding) 46 else 60) * density, textPaint)
+        textPaint.letterSpacing = 0f
+        textPaint.textSize = 12 * density
+        textPaint.color = ColorUtils.setAlphaComponent(ink, 0x99)
+        canvas.drawText("km/h", x, (if (guiding) 62 else 77) * density, textPaint)
+        limit?.let { value ->
+            val r = 17 * density
+            val sx = if (guiding) 8 * density + r else w - 10 * density - r
+            val sy = if (guiding) 56 * density + r else 38 * density
+            arrowPaint.shader = null
+            arrowPaint.color = Color.WHITE
+            canvas.drawCircle(sx, sy, r, arrowPaint)
+            linePaint.color = 0xFFE5262E.toInt()
+            linePaint.strokeWidth = r * .2f
+            canvas.drawCircle(sx, sy, r * .9f, linePaint)
+            textPaint.typeface = Fonts.get(800)
+            textPaint.textSize = r * (if (value >= 100) .78f else .95f)
+            textPaint.color = 0xFF111111.toInt()
+            canvas.drawText(value.toString(), sx, sy + textPaint.textSize * .36f, textPaint)
+        }
         textPaint.textAlign = Paint.Align.LEFT
     }
 
     /** Cabine: « À l'arrêt » under the speed once stopped a few seconds, with the minutes after the first. */
-    private fun drawStopped(canvas: Canvas, baseline: Float) {
+    private fun drawStopped(canvas: Canvas, w: Float) {
         val fade = stoppedFade
-        if (fade <= 0f) return
+        if (fade <= 0f || traffic != null) return
         val minutes = ((android.os.SystemClock.elapsedRealtime() - stoppedSince) / 60_000L).toInt()
         textPaint.typeface = Fonts.get(600)
-        textPaint.textSize = 11 * density
-        textPaint.textAlign = Paint.Align.LEFT
+        textPaint.textSize = 12 * density
+        textPaint.textAlign = Paint.Align.CENTER
         textPaint.color = ColorUtils.setAlphaComponent(ink, (0x99 * fade).toInt())
-        canvas.drawText(if (minutes >= 1) "À l’arrêt · $minutes min" else "À l’arrêt", 52 * density, 30 * density, textPaint)
+        canvas.drawText(if (minutes >= 1) "À l’arrêt · $minutes min" else "À l’arrêt", w / 2f, 98 * density, textPaint)
+        textPaint.textAlign = Paint.Align.LEFT
     }
 
     /**
