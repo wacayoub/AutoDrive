@@ -88,14 +88,26 @@ internal class GoogleLayer(context: Context, private val night: Boolean, private
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (!created) { mapView.onCreate(null); created = true }
-        mapView.onStart()
-        mapView.onResume()
+        run(windowVisibility == VISIBLE)
+    }
+
+    private var running = false
+
+    /** The map works (traffic, tiles) only while the home screen is in front, not behind Maps or YouTube. */
+    private fun run(on: Boolean) {
+        if (on == running || !created) return
+        running = on
+        if (on) { mapView.onStart(); mapView.onResume() } else { mapView.onPause(); mapView.onStop() }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (isAttachedToWindow) run(visibility == VISIBLE)
     }
 
     override fun onDetachedFromWindow() {
         // The home screen builds a new card each time: this one is done.
-        mapView.onPause()
-        mapView.onStop()
+        run(false)
         mapView.onDestroy()
         created = false
         super.onDetachedFromWindow()

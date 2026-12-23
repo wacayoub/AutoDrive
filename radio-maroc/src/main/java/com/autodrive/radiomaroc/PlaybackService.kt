@@ -72,7 +72,6 @@ internal class PlaybackService : MediaLibraryService() {
         private const val LUXE_STARTED = "luxe_started"
         // A pause (or a call) longer than this rejoins the live position on play, like tuning back into a radio.
         private const val REJOIN_MS = 30_000L
-        private const val RECITATION_PLACE = "recitation_place_"
         const val RETRY_PENDING = "com.autodrive.radiomaroc.RETRY_PENDING"
         val LUXE_OBSERVE = SessionCommand("com.autodrive.radiomaroc.LUXE_OBSERVE", Bundle.EMPTY)
         val LUXE_PLAY = SessionCommand("com.autodrive.radiomaroc.LUXE_PLAY", Bundle.EMPTY)
@@ -807,12 +806,12 @@ internal class PlaybackService : MediaLibraryService() {
     private fun saveRecitationPlace() {
         val recitation = Mushaf.of(engine.currentMediaItem?.mediaId) ?: return
         val surah = recitation.surahs.getOrNull(engine.currentMediaItemIndex) ?: return
-        radioPreferences.edit().putString(RECITATION_PLACE + recitation.folder,
+        radioPreferences.edit().putString(ListeningPrefs.RECITATION_PLACE + recitation.folder,
             "$surah;${engine.currentPosition.coerceAtLeast(0)}").apply()
     }
 
     private fun recitationPlace(recitation: Mushaf.Recitation): Pair<Int, Long> =
-        Mushaf.place(recitation, radioPreferences.getString(RECITATION_PLACE + recitation.folder, null))
+        Mushaf.place(recitation, radioPreferences.getString(ListeningPrefs.RECITATION_PLACE + recitation.folder, null))
 
     private fun recoverPlayback() {
         if (!engine.playWhenReady || engine.currentMediaItem == null ||

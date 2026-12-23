@@ -1,8 +1,15 @@
-Incar Drive 1.0.65 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.66 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
-**Changements** (retour au style Cabine, et une révision complète)
+**Changements** (fluidité)
+- Un balayage rapide change de page. Avant, commencé sur un logo de radio, il pouvait lancer cette radio.
+- « LIVE » ne s’affiche plus pour une récitation du Coran enregistrée.
+- La carte Google s’arrête de travailler quand Maps ou une autre appli est devant.
+- Au démarrage, l’écran passe en premier ; la recherche de mise à jour attend cinq secondes.
+- Deuxième page : la météo porte le même nom de ville que la barre du haut.
+
+Comprend aussi la 1.0.65 (retour au style Cabine, et une révision complète) :
 - Le style « iPhone » de la 1.0.64 est retiré. Qui l’avait choisi retrouve la Cabine.
 - Vidéo : en roulant, toucher le titre ou la carte ouvrait quand même YouTube. La vidéo s’ouvre maintenant à l’arrêt seulement, où que l’on touche la carte ou le petit lecteur.
 - Panneaux (téléphone, trajet, réglages) : un toucher entre deux touches ne traverse plus vers la carte ou le lecteur derrière.

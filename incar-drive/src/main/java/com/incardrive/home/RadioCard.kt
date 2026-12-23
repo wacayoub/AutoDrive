@@ -336,7 +336,8 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
         // Without a programme the line would only repeat the station and its genre, already shown above it.
         stripRow?.visibility = if (programme != null) View.VISIBLE else View.INVISIBLE
         strip.contentDescription = programme?.let { listOfNotNull("Émission en cours : $it", hours?.let { h -> "de $h" }).joinToString(" ") }
-        live.visibility = if (state.playing) View.VISIBLE else View.INVISIBLE
+        // A recitation has a length: it is not a live radio.
+        live.visibility = if (state.playing && state.durationMs <= 0) View.VISIBLE else View.INVISIBLE
         bars.visibility = if (state.playing) View.VISIBLE else View.INVISIBLE
         bars.playing = state.playing
         play.setImageResource(if (state.playing) R.drawable.ic_home_pause else R.drawable.ic_home_play)

@@ -207,7 +207,8 @@ internal class AmbientBackdrop(private val base: Drawable, private val glows: In
         interpolator = android.view.animation.LinearInterpolator()
         addUpdateListener {
             val now = android.os.SystemClock.uptimeMillis()
-            if (now - lastFrame < 40) return@addUpdateListener
+            // The whole screen is drawn again each time: the patches are soft and slow, a few steps a second are enough.
+            if (now - lastFrame < 125) return@addUpdateListener
             lastFrame = now
             phase = it.animatedValue as Float
             invalidateSelf()
@@ -263,16 +264,8 @@ internal class AmbientBackdrop(private val base: Drawable, private val glows: In
 internal class EqualizerBars(context: android.content.Context, color: Int) : View(context) {
     private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
     private val bar = android.graphics.RectF()
-    private var phase = 0f
-    private val motion = ValueAnimator.ofFloat(0f, (2 * Math.PI).toFloat()).apply {
-        duration = 1100
-        repeatCount = ValueAnimator.INFINITE
-        interpolator = android.view.animation.LinearInterpolator()
-        addUpdateListener {
-            phase = it.animatedValue as Float
-            invalidate()
-        }
-    }
+    // A few steps a second, not every display frame: it runs as long as the radio plays.
+    private var moving = false
 
     var playing = false
         set(value) {
@@ -287,10 +280,9 @@ internal class EqualizerBars(context: android.content.Context, color: Int) : Vie
 
     private fun update() {
         if (playing && isAttachedToWindow && visibility == VISIBLE && RadioMotion.enabled) {
-            if (!motion.isStarted) motion.start()
+            if (!moving) { moving = true; invalidate() }
         } else {
-            motion.cancel()
-            phase = 0f
+            moving = false
             invalidate()
         }
     }
@@ -301,7 +293,7 @@ internal class EqualizerBars(context: android.content.Context, color: Int) : Vie
     }
 
     override fun onDetachedFromWindow() {
-        motion.cancel()
+        moving = false
         super.onDetachedFromWindow()
     }
 
@@ -311,15 +303,17 @@ internal class EqualizerBars(context: android.content.Context, color: Int) : Vie
     }
 
     override fun onDraw(canvas: android.graphics.Canvas) {
+        val phase = (android.os.SystemClock.uptimeMillis() % 1100) / 1100f * (2 * Math.PI).toFloat()
         val gap = width / 7f
         val barWidth = (width - gap * 2) / 3f
         for (index in 0 until 3) {
             // Each bar follows the same wave a third of a turn apart; at rest they settle at staggered heights.
-            val level = if (motion.isRunning) .35f + .65f * ((Math.sin((phase + index * 2.1f).toDouble()) + 1) / 2).toFloat()
+            val level = if (moving) .35f + .65f * ((Math.sin((phase + index * 2.1f).toDouble()) + 1) / 2).toFloat()
                 else floatArrayOf(.55f, 1f, .7f)[index]
             val left = index * (barWidth + gap)
             bar.set(left, height * (1 - level), left + barWidth, height.toFloat())
             canvas.drawRoundRect(bar, barWidth / 2, barWidth / 2, paint)
         }
+        if (moving && isShown && windowVisibility == VISIBLE) postInvalidateDelayed(80)
     }
 }

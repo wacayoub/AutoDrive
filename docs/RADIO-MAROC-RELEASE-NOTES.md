@@ -1,3 +1,8 @@
+Coran et fluidité.
+- المصحف كاملاً : un bouton « Reprendre » en haut de la liste des sourates continue là où tu t’étais arrêté avec ce récitateur.
+- Les petites animations se redessinent beaucoup moins souvent pendant la lecture : le boîtier garde plus de force pour Maps.
+- Ouverture un peu allégée : la recherche de mise à jour et la liste des pays attendent leur tour.
+
 Révision complète de l’application.
 - Coupures : une radio dont le serveur coupait la connexion restait muette. Elle se relance maintenant toute seule, au direct. Après une longue coupure de réseau, elle continue d’essayer au lieu d’abandonner.
 - Radios SNRT : le lecteur officiel a plus de temps pour démarrer quand le réseau ou le boîtier est lent. Il se rouvre après une coupure, et le bouton Lecture d’Incar Drive ou du volant le relance. L’ancien message « SNRT refuse la lecture » était souvent faux ; il est corrigé. En pause, sa page se ferme après une minute.

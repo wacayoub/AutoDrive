@@ -26,7 +26,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 internal class RadioUpdates(private val activity: RadioActivity, savedState: Bundle?) {
-    private val updates = ViewModelProvider(activity)[UpdateViewModel::class.java]
+    private val updates by lazy { ViewModelProvider(activity)[UpdateViewModel::class.java] }
+    private var settled = savedState != null
     private var dialog: UpdatePanel? = null
     private var installJob: Job? = null
     private var waitingForPermission = savedState?.getBoolean("radio_update_permission") == true
@@ -39,6 +40,9 @@ internal class RadioUpdates(private val activity: RadioActivity, savedState: Bun
     init {
         activity.lifecycleScope.launch {
             activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                // The screen and the sound first; the updater once they are there.
+                if (!settled) kotlinx.coroutines.delay(5_000)
+                settled = true
                 updates.autoCheck()
                 if (savedState?.getBoolean("radio_update_dialog") == true && dialog == null) {
                     savedState.remove("radio_update_dialog")

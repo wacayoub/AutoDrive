@@ -12,6 +12,9 @@ internal object ListeningPrefs {
     // Request extra naming the surah Herraz should start at (search, Friday Al-Kahf); also the key of the old resume point.
     const val HERRAZ_CHAPTER = "herraz_chapter"
 
+    /** « surah;milliseconds » per reciter's whole Quran, followed by its folder. */
+    const val RECITATION_PLACE = "recitation_place_"
+
     fun list(prefs: SharedPreferences, key: String): List<String> =
         prefs.getString(key, null)?.split('\n')?.filter(String::isNotBlank).orEmpty()
 

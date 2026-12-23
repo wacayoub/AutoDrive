@@ -377,7 +377,7 @@ class RadioActivity : ComponentActivity() {
         radioUpdates = RadioUpdates(this, savedInstanceState)
         localInfo = LocalInfoFeed(RadioCity.restore(prefs.getString("tv_info_city", null)))
         tab = StationTab.restore(prefs.getString("tab", null))
-        country = prefs.getString("world_country", null)?.takeIf { it in StationDirectory.countries && it != "MA" } ?: "FR"
+        country = prefs.getString("world_country", null)?.takeIf { it in StationDirectory.codes && it != "MA" } ?: "FR"
         favorites = prefs.getStringSet("favorites", emptySet()).orEmpty().toSet()
         favoriteOrder = ListeningPrefs.favoriteOrder(prefs, favorites)
         directoryBookmarks = StationDirectory.decode(prefs.getString("directory_bookmarks", null).orEmpty())
@@ -2954,10 +2954,10 @@ class RadioActivity : ComponentActivity() {
                 }
             }
             StationTab.WORLD -> {
-                val recent = ListeningPrefs.list(prefs, ListeningPrefs.RECENT_COUNTRIES).filter { it in StationDirectory.countries }
+                val recent = ListeningPrefs.list(prefs, ListeningPrefs.RECENT_COUNTRIES).filter { it in StationDirectory.codes }
                 val shown = mutableSetOf<String>()
                 fun countries(caption: String?, codes: List<String>) {
-                    val fresh = codes.filter { it in StationDirectory.countries && it != "MA" && shown.add(it) }
+                    val fresh = codes.filter { it in StationDirectory.codes && it != "MA" && shown.add(it) }
                     if (fresh.isEmpty()) return
                     if (caption != null) chipBar.addView(label(caption, 11, accent, bold = true).apply {
                         setPadding(dp(8), 0, dp(4), 0)
@@ -3637,6 +3637,23 @@ class RadioActivity : ComponentActivity() {
                 return line
             }
         }
+        // Where this reciter was left, one tap away.
+        val saved = prefs.getString(ListeningPrefs.RECITATION_PLACE + recitation.folder, null)
+        if (saved != null) {
+            val number = recitation.surahs[Mushaf.place(recitation, saved).first]
+            sheet.body.addView(label("▶  Reprendre · سورة ${HerrazRecitations.surahName(number)}", 16,
+                getColor(R.color.radio_on_primary), bold = true).apply {
+                gravity = Gravity.CENTER
+                background = pressable(R.drawable.radio_segment_active)
+                contentDescription = "Reprendre la sourate ${HerrazRecitations.latinName(number)}"
+                isFocusable = true
+                remoteFocus()
+                setRadioClick {
+                    sheet.dismiss()
+                    select(recitation.station, null)
+                }
+            }, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(8) })
+        }
         sheet.body.addView(search, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(8) })
         sheet.body.addView(ListView(this).apply {
             this.adapter = adapter
@@ -3647,7 +3664,7 @@ class RadioActivity : ComponentActivity() {
                 sheet.dismiss()
                 select(recitation.station, shown[position])
             }
-        }, LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels - dp(220)).coerceAtLeast(dp(160))))
+        }, LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels - dp(if (saved != null) 278 else 220)).coerceAtLeast(dp(160))))
         sheet.show()
     }
 

@@ -3149,6 +3149,7 @@ class HomeActivity : Activity() {
     private var suggestPrayer: TextView? = null
     private var suggestPrayerTime: TextView? = null
     private var suggestPrayerIn: TextView? = null
+    private var suggestWeatherTitle: TextView? = null
     private var suggestWeatherIcon: WeatherIcon? = null
     private var suggestWeather: TextView? = null
     private var suggestWeatherDetail: TextView? = null
@@ -3196,7 +3197,8 @@ class HomeActivity : Activity() {
                 setOnClickListener { if (!navigation.search(QuickSearch.MOSQUE.query)) navMissing() }
             }, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(card {
-                addView(caps("Météo · ${info.city.value.label}", muted))
+                suggestWeatherTitle = caps("", muted)
+                addView(suggestWeatherTitle)
                 addView(row().apply {
                     suggestWeatherIcon = WeatherIcon(context, weatherColor)
                     addView(suggestWeatherIcon, LinearLayout.LayoutParams(dp(34), dp(34)))
@@ -3274,6 +3276,7 @@ class HomeActivity : Activity() {
         }.orEmpty()
         val weather = info.weather.value
         suggestWeatherIcon?.bind(weather)
+        suggestWeatherTitle?.text = "Météo · ${placeLabel()}"
         suggestWeather?.text = weather?.let { "${it.degrees}°" } ?: "—"
         suggestWeatherDetail?.text = weather?.let { w ->
             listOfNotNull(w.condition.label, if (w.low != null && w.high != null) "${w.low}° / ${w.high}°" else null).joinToString(" · ")

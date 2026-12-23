@@ -89,6 +89,6 @@ internal class LevelMeter(context: Context, night: Boolean) : View(context) {
                 canvas.drawRoundRect(x - halfWidth, top, x + halfWidth, bottom, radius, radius, paint)
             }
         }
-        if (playing && isShown && windowVisibility == VISIBLE) postInvalidateDelayed(50)
+        if (playing && isShown && windowVisibility == VISIBLE) postInvalidateDelayed(66)
     }
 }

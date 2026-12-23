@@ -28,7 +28,7 @@ internal class StationDirectory(context: Context) {
     }
 
     fun fetch(query: Query, offset: Int): Page {
-        require(query.country in countries)
+        require(query.country in codes)
         val name = URLEncoder.encode(query.name.trim().take(80), Charsets.UTF_8.name())
         val order = when (query.sort) {
             StationSort.NAME_ASC -> "name&reverse=false"
@@ -58,7 +58,7 @@ internal class StationDirectory(context: Context) {
     }
 
     private fun cache(country: String): AtomicFile {
-        require(country in countries)
+        require(country in codes)
         return AtomicFile(File(folder, "$country.json"))
     }
 
@@ -90,8 +90,11 @@ internal class StationDirectory(context: Context) {
             (station.url !in rejectedMoroccoUrls && !station.url.startsWith("https://radio.yabiladi.com:") &&
                 StationFamilies.directoryKey(station) !in rejectedMoroccoNames)
 
-        val countries: List<String> = (Locale.getISOCountries().toList() + "XK")
-            .sortedWith(compareBy(Collator.getInstance(Locale.FRENCH), ::countryName))
+        val codes: Set<String> = Locale.getISOCountries().toSet() + "XK"
+        /** In the order of their French names: slow to sort, so only once a list of countries is opened. */
+        val countries: List<String> by lazy {
+            codes.sortedWith(compareBy(Collator.getInstance(Locale.FRENCH), ::countryName))
+        }
 
         fun countryName(code: String): String =
             if (code == "XK") "Kosovo" else Locale.Builder().setRegion(code).build().getDisplayCountry(Locale.FRENCH)
@@ -124,7 +127,7 @@ internal class StationDirectory(context: Context) {
                 val row = rows.optJSONObject(index) ?: return@mapNotNull null
                 val name = RadioCatalogue.cleanName(row.optString("name").take(512)).ifBlank { return@mapNotNull null }
                 val url = RadioStation.validUrl(row.optString("url")) ?: return@mapNotNull null
-                val country = row.optString("country").takeIf { it in countries } ?: return@mapNotNull null
+                val country = row.optString("country").takeIf { it in codes } ?: return@mapNotNull null
                 RadioStation(name, url, logoUrl = RadioStation.validUrl(row.optString("logo")),
                     tags = RadioCatalogue.parseTags(row.optString("tags")), countryCode = country,
                     isHls = row.optBoolean("hls"),

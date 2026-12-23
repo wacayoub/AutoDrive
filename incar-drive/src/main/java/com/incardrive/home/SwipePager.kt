@@ -93,6 +93,18 @@ internal class SwipePager(context: Context, private val changed: (Int) -> Unit) 
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
             }
+            MotionEvent.ACTION_UP -> {
+                // A quick flick on a busy head unit comes as a touch and a release with nothing in between: a swipe,
+                // not a tap on what was under the finger (it started another radio).
+                val dx = event.x - downX
+                val dy = event.y - downY
+                if (!dragging && !childScrolls && maxOf(abs(dx), abs(dy)) > slop * 2) {
+                    if (abs(dx) > abs(dy) * 1.5f) show(if (dx < 0) page + 1 else page - 1)
+                    velocity?.recycle()
+                    velocity = null
+                    return true
+                }
+            }
         }
         return dragging
     }

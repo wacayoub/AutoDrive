@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
  */
 internal class IncarUpdates(private val home: HomeActivity) {
     // One updater for the app, so recreating the screen (theme, colour) does not restart a download.
-    private val updates: UpdateViewModel = shared ?: UpdateViewModel(home.application).also { shared = it }
+    private val updates: UpdateViewModel by lazy { shared ?: UpdateViewModel(home.application).also { shared = it } }
     private var waitingForPermission = false
     private var listener: ((UpdateState) -> Unit)? = null
 
@@ -30,6 +30,7 @@ internal class IncarUpdates(private val home: HomeActivity) {
     /** Follows the updater while the screen is shown: offers a new version once, installs when it is ready. */
     fun follow(scope: CoroutineScope) {
         scope.launch {
+            settle()
             updates.state.collect { state ->
                 listener?.invoke(state)
                 updates.takeAvailablePrompt()?.let { release ->
@@ -45,8 +46,11 @@ internal class IncarUpdates(private val home: HomeActivity) {
         }
     }
 
+    /** At the car's start the screen comes first; the updater is made once it is up. */
+    private suspend fun settle() { if (shared == null) kotlinx.coroutines.delay(5_000) }
+
     fun onResume(scope: CoroutineScope) {
-        updates.autoCheck()
+        scope.launch { settle(); updates.autoCheck() }
         if (waitingForPermission && home.packageManager.canRequestPackageInstalls()) {
             waitingForPermission = false
             if (state.phase == UpdatePhase.READY) install(scope)
