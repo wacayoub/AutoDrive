@@ -19,8 +19,6 @@ import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MapColorScheme
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
-import com.google.android.gms.maps.model.Polyline
-import com.google.android.gms.maps.model.PolylineOptions
 
 /**
  * Google's map on the home card (Maps SDK for Android, the documented way for an app to show it), with Google's own
@@ -55,9 +53,9 @@ internal class GoogleLayer(context: Context, private val night: Boolean, private
     override var cameras: List<Camera> = emptyList()
         set(value) { field = value; markCameras() }
     override var zones: List<List<Pair<Double, Double>>> = emptyList()
+    // Another provider's route may only be drawn over Google's map if refreshed every few seconds: Google's own traffic
+    // colours are on the roads instead.
     override var route: List<RoutePiece> = emptyList()
-        set(value) { field = value; drawRoute() }
-    private val routeLines = ArrayList<Polyline>()
 
     init {
         addView(mapView, LayoutParams(-1, -1))
@@ -80,7 +78,6 @@ internal class GoogleLayer(context: Context, private val night: Boolean, private
             }
             google.setOnCameraMoveListener { onRotated?.invoke(google.cameraPosition.bearing) }
             markCameras()
-            drawRoute()
             follow(false)
         }
     }
@@ -119,6 +116,8 @@ internal class GoogleLayer(context: Context, private val night: Boolean, private
         longitude = lon
         if (heading != null) bearing = heading
         if (kmh != null) {
+            // Looking around the map is for a stopped car.
+            map?.uiSettings?.isScrollGesturesEnabled = kmh < TripMeter.MOVING_KMH
             smoothKmh = if (smoothKmh < 0) kmh.toFloat() else smoothKmh + (kmh - smoothKmh) * .25f
             if (System.currentTimeMillis() > manualZoomUntil) zoom = (17.4f - smoothKmh * .026f).coerceIn(13.8f, 17.4f)
         }
@@ -151,18 +150,6 @@ internal class GoogleLayer(context: Context, private val night: Boolean, private
         val update = CameraUpdateFactory.newCameraPosition(position)
         if (animate) google.animateCamera(update, 900, null) else google.moveCamera(update)
         onRotated?.invoke(position.bearing)
-    }
-
-    /** TomTom's route in its traffic colours, over Google's map, with a white edge. */
-    private fun drawRoute() {
-        val google = map ?: return
-        routeLines.forEach { it.remove() }
-        routeLines.clear()
-        for (edge in listOf(true, false)) for (piece in route) {
-            google.addPolyline(PolylineOptions().addAll(piece.points.map { LatLng(it.first, it.second) })
-                .width((if (edge) 9 else 6) * density).color(if (edge) Color.WHITE else piece.flow.color)
-                .zIndex(if (edge) 4f else 5f))?.let { routeLines += it }
-        }
     }
 
     private fun markCameras() {

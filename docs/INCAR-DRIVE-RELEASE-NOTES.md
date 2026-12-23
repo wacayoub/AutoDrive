@@ -1,8 +1,13 @@
-Incar Drive 1.0.68 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.69 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
-**Changements** (style Cabine, plus facile à toucher)
+**Changements** (carte et alertes)
+- GPS perdu en route (tunnel) : la carte affiche « Signal GPS perdu · position imprécise ».
+- L’alerte de prière en haut de l’écran n’est plus coupée.
+- La carte Google est prête pour la voiture : elle s’affichera dès qu’une version contiendra une clé Google.
+
+Comprend aussi la 1.0.68 (style Cabine, plus facile à toucher) :
 - Barre du bas plus haute : accueil, téléphone, applis, réglages, tes applis et le petit lecteur sont nettement plus grands.
 - Carte : la boussole, + et − sont plus grands.
 - Radio : les logos des dernières stations sont plus grands.

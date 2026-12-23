@@ -805,6 +805,8 @@ class HomeActivity : Activity() {
             return
         }
         islandText.text = message
+        // A long message takes two smaller lines, which fit the pill whole.
+        islandText.textSize = if (message.length > 24) 11f else 13f
         islandDot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
         island.background = GradientDrawable().apply {
             cornerRadius = dp(16).toFloat()
@@ -953,7 +955,7 @@ class HomeActivity : Activity() {
         val key = prefs.getString(OwnMap.TRAFFIC_KEY, null)?.trim()?.takeIf { it.isNotEmpty() }
         // Only when the guidance is the one started from here, not another destination chosen in Maps itself.
         val target = navigation.lastTripTarget().takeIf { NavWatch.ownTrip }
-        if (key == null || target == null || NavWatch.nav.value == null) {
+        if (key == null || target == null || NavWatch.nav.value == null || OwnMap.useGoogle(this)) {
             if (routeShown) { ownMap.route(emptyList()); routeShown = false }
             return
         }
@@ -3423,7 +3425,7 @@ class HomeActivity : Activity() {
             // The next prayer is always at the foot of the screen: the island repeats it only on the road, with the
             // nearest mosque one tap away.
             islandPrayer = if (driving && minutes in 0..20) "${it.prayer.label} " +
-                (if (minutes <= 0) "maintenant" else "dans $minutes min") + (if (driving) " · Mosquée ›" else "") else null
+                (if (minutes <= 0) "maintenant" else "$minutes min") + (if (driving) " · Mosquée ›" else "") else null
             when {
                 minutes <= 0 -> "maintenant"
                 minutes < 60 -> "dans $minutes min"
@@ -3434,6 +3436,8 @@ class HomeActivity : Activity() {
         renderIsland()
         renderSuggestions()
     }
+
+    private var hadFix = false
 
     private fun renderSpeed() {
         if (!::gauge.isInitialized) return
@@ -3457,6 +3461,8 @@ class HomeActivity : Activity() {
             else -> null
         }
         speedStatus.text = message.orEmpty()
+        // Lost after having had it, not while it is first looked for.
+        if (state.status == "Waiting for GPS") ownMap.gpsLost(hadFix) else { hadFix = true; ownMap.gpsLost(false) }
         footMessage = message != null
         renderFoot()
         renderRoadCorner()

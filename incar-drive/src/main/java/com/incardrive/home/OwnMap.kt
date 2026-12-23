@@ -168,7 +168,8 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
             // The street under the car, at the foot of the map.
             streetChip = pill("")
             addView(streetChip, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-                setMargins(dp(40), 0, dp(40), dp(22))
+                // Above Google's logo, which must stay in view.
+                setMargins(dp(40), 0, dp(40), dp(if (google) 34 else 22))
             })
             // Shown during a look around: back on the car.
             val recentre = pill("Recentrer").apply {
@@ -197,9 +198,21 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
 
     /** The street the car is on, shown at the foot of the map; null hides it. */
     fun street(name: String?) {
+        streetName = name
         val chip = streetChip ?: return
-        chip.text = name.orEmpty()
-        chip.visibility = if (name.isNullOrBlank()) View.GONE else View.VISIBLE
+        val shown = if (lost) "Signal GPS perdu · position imprécise" else name
+        chip.text = shown.orEmpty()
+        chip.visibility = if (shown.isNullOrBlank()) View.GONE else View.VISIBLE
+    }
+
+    private var streetName: String? = null
+    private var lost = false
+
+    /** The GPS stopped answering on the way (a tunnel): the map says that the car may not be where it is drawn. */
+    fun gpsLost(value: Boolean) {
+        if (lost == value) return
+        lost = value
+        street(streetName)
     }
 
     private var streetChip: TextView? = null
