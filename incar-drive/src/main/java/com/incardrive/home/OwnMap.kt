@@ -116,7 +116,7 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
                         shape = GradientDrawable.OVAL
                         setColor(if (night) 0xD9141C2A.toInt() else 0xE6FFFFFF.toInt())
                         setStroke(dp(1), tint(home.text, 0x22))
-                    }, 17)
+                    }, 22)
                     setOnClickListener {
                         map.headingUp = !map.headingUp
                         prefs.edit().putBoolean(HEADING_UP, map.headingUp).apply()
@@ -124,10 +124,15 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
                 }
                 map.headingUp = prefs.getBoolean(HEADING_UP, true)
                 map.onRotated = { degrees -> if (compass.rotation != -degrees) compass.rotation = -degrees }
-                addView(compass, LinearLayout.LayoutParams(dp(34), dp(34)).apply { bottomMargin = dp(6) })
-                addView(zoom("+", "Zoomer", 1), LinearLayout.LayoutParams(dp(34), dp(34)))
-                addView(zoom("−", "Dézoomer", -1), LinearLayout.LayoutParams(dp(34), dp(34)).apply { topMargin = dp(6) })
-            }, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = dp(8) })
+                val key = dp(if (cabin) 44 else 34)
+                addView(compass, LinearLayout.LayoutParams(key, key).apply { bottomMargin = dp(6) })
+                addView(zoom("+", "Zoomer", 1), LinearLayout.LayoutParams(key, key))
+                addView(zoom("−", "Dézoomer", -1), LinearLayout.LayoutParams(key, key).apply { topMargin = dp(6) })
+            }, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
+                marginEnd = dp(8)
+                // Cabine: larger keys, lowered clear of the search bar and the guidance above them.
+                if (cabin) topMargin = dp(34)
+            })
             // The navigation app's next instruction, over the top of the map while it guides.
             guide = row().apply {
                 gravity = Gravity.CENTER_VERTICAL

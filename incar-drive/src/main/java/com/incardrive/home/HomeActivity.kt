@@ -760,7 +760,7 @@ class HomeActivity : Activity() {
                 }
                 markDots(0)
             }, LinearLayout.LayoutParams(-1, dp(if (cabin) 9 else if (studio) 10 else 14)))
-            addView(dock(), LinearLayout.LayoutParams(-1, dp(if (cabin) 40 else if (studio) 44 else 46)))
+            addView(dock(), LinearLayout.LayoutParams(-1, dp(if (cabin) 50 else if (studio) 44 else 46)))
         }
         panelHost = FrameLayout(this).apply { visibility = View.GONE }
         callBanner = FrameLayout(this).apply { visibility = View.GONE }
@@ -775,7 +775,7 @@ class HomeActivity : Activity() {
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 val side = dp(if (cabin) 6 else if (studio) 8 else 14)
                 content.setPadding(bars.left + side, bars.top + dp(if (studio) 4 else 8), bars.right + side, bars.bottom + dp(if (studio) 4 else 10))
-                panelHost.setPadding(bars.left + dp(14), bars.top + dp(8), bars.right + dp(14), bars.bottom + dp(62))
+                panelHost.setPadding(bars.left + dp(14), bars.top + dp(8), bars.right + dp(14), bars.bottom + dp(if (cabin) 68 else 62))
                 callBanner.setPadding(bars.left + dp(14), bars.top + dp(8), bars.right + dp(14), bars.bottom + dp(10))
                 insets
             }
@@ -1076,7 +1076,7 @@ class HomeActivity : Activity() {
             setPadding(dp(6), dp(6), dp(6), dp(6))
             contentDescription = "Réglages rapides"
             setOnClickListener { quick.show() }
-        }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(8); marginEnd = dp(2) })
+        }, LinearLayout.LayoutParams(dp(44), dp(42)).apply { marginStart = dp(4) })
     }
 
     private fun topBar() = if (cabin) cabinTopBar() else if (studio) studioTopBar() else row().apply {
@@ -2283,12 +2283,12 @@ class HomeActivity : Activity() {
                 setImageResource(R.drawable.ic_home_home)
                 imageTintList = ColorStateList.valueOf(accent)
                 tag = "icon"
-            }, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+            }, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
             contentDescription = "Accueil"
             setOnClickListener { closePanel(); pager.show(0) }
             RadioMotion.pressScale(this, .9f)
             dockItems[Page.HOME] = this
-        }, LinearLayout.LayoutParams(dp(40), dp(36)))
+        }, LinearLayout.LayoutParams(dp(50), dp(46)))
         // The weather is at the top of the Cabine, beside the time.
         addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
         // In the middle, soft coloured keys: the phone, the apps, the settings, then the driver's apps.
@@ -2299,8 +2299,8 @@ class HomeActivity : Activity() {
                     setImageResource(icon)
                     imageTintList = ColorStateList.valueOf(color)
                     tag = "icon"
-                }, FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER))
-            }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
+                }, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
+            }, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
             contentDescription = title
             setOnClickListener { action() }
             RadioMotion.pressScale(this, .9f)
@@ -2309,10 +2309,10 @@ class HomeActivity : Activity() {
         listOf(key(Page.DIALER, R.drawable.ic_home_phone, "Téléphone", phoneColor) { dialer.show() },
             key(Page.APPS, R.drawable.ic_home_apps, "Applis", appsColor) { showApps(editing = false) },
             key(Page.SETTINGS, R.drawable.ic_home_settings, "Réglages", muted) { showSettings() }).forEach {
-            addView(it, LinearLayout.LayoutParams(dp(38), dp(36)))
+            addView(it, LinearLayout.LayoutParams(dp(50), dp(46)))
         }
         dockDivider = View(context).apply { setBackgroundColor(tint(text, 0x1F)) }
-        addView(dockDivider, LinearLayout.LayoutParams(dp(1), dp(20)).apply { marginStart = dp(4); marginEnd = dp(2) })
+        addView(dockDivider, LinearLayout.LayoutParams(dp(1), dp(26)).apply { marginStart = dp(4); marginEnd = dp(2) })
         dockApps = row().apply { gravity = Gravity.CENTER_VERTICAL }
         addView(dockApps, LinearLayout.LayoutParams(-2, -1))
         renderDockApps()
@@ -2321,8 +2321,8 @@ class HomeActivity : Activity() {
         addView(row().apply {
             dockPlayer = this
             gravity = Gravity.CENTER_VERTICAL
-            background = pressable(GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(if (night) 0xFF1C2028.toInt() else Color.WHITE) }, 18)
-            setPadding(dp(3), 0, dp(4), 0)
+            background = pressable(GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(if (night) 0xFF1C2028.toInt() else Color.WHITE) }, 22)
+            setPadding(dp(6), 0, dp(4), 0)
             dockArt = ImageView(context).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 roundedClip(this, 8)
@@ -2331,7 +2331,7 @@ class HomeActivity : Activity() {
                 setPadding(dp(8), dp(8), dp(8), dp(8))
                 background = shelf()
             }
-            addView(dockArt, LinearLayout.LayoutParams(dp(30), dp(30)))
+            addView(dockArt, LinearLayout.LayoutParams(dp(36), dp(36)))
             dockTitle = label("Rien en lecture", 12, text, 700)
             // Cabine: the title with the progress line under it, as in the reference cabin's dock.
             addView(column().apply {
@@ -2351,20 +2351,22 @@ class HomeActivity : Activity() {
             dockPlay = button(R.drawable.ic_home_play, "Lecture") {
                 media.command(PlaybackState.ACTION_PLAY_PAUSE).takeIf { it } ?: media.command(PlaybackState.ACTION_PLAY)
             }
-            addView(dockPlay, LinearLayout.LayoutParams(dp(30), dp(30)))
+            addView(dockPlay, LinearLayout.LayoutParams(dp(38), dp(42)))
             addView(button(R.drawable.ic_home_next, "Suivant") { media.command(PlaybackState.ACTION_SKIP_TO_NEXT) },
-                LinearLayout.LayoutParams(dp(30), dp(30)))
+                LinearLayout.LayoutParams(dp(38), dp(42)))
             contentDescription = "Lecteur"
             setOnClickListener { openMediaSource() }
-        }, LinearLayout.LayoutParams(dp(176), dp(36)))
+        }, LinearLayout.LayoutParams(dp(196), dp(44)))
         // The next prayer on the right, where the photo's car shows the passenger's temperature.
         addView(column().apply {
             gravity = Gravity.END
-            prayerText = label("Salat", 13, text, 700)
-            prayerDetail = label("", 10, prayerColor, 700)
+            prayerText = label("Salat", 14, text, 700)
+            prayerDetail = label("", 12, prayerColor, 700)
             addView(prayerText, wrap())
             addView(prayerDetail, wrap())
-            contentDescription = "Prochaine prière"
+            contentDescription = "Prochaine prière, voir la journée"
+            // The day's five prayers are on the second page.
+            setOnClickListener { closePanel(); pager.show(1) }
         }, wrap().apply { marginStart = dp(8); marginEnd = dp(6) })
         post { markDock(Page.HOME) }
     }
@@ -2920,7 +2922,7 @@ class HomeActivity : Activity() {
                     true
                 }
                 RadioMotion.pressScale(this, .9f)
-            }, LinearLayout.LayoutParams(dp(42), dp(36)).apply { marginStart = dp(2) })
+            }, LinearLayout.LayoutParams(dp(if (cabin) 50 else 42), dp(if (cabin) 46 else 36)).apply { marginStart = dp(2) })
         }
         if (list.size < DOCK_SIZE) dockApps.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_home_add)
@@ -2930,7 +2932,7 @@ class HomeActivity : Activity() {
             background = pressable(null, 12)
             contentDescription = "Ajouter une appli à la barre"
             setOnClickListener { showApps(editing = true, dock = true) }
-        }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(2) })
+        }, LinearLayout.LayoutParams(dp(if (cabin) 42 else 36), dp(if (cabin) 42 else 36)).apply { marginStart = dp(2) })
     }
 
     private fun dockAppList(): List<Launchable> {
@@ -3149,6 +3151,7 @@ class HomeActivity : Activity() {
     private var suggestPrayer: TextView? = null
     private var suggestPrayerTime: TextView? = null
     private var suggestPrayerIn: TextView? = null
+    private var suggestDay: LinearLayout? = null
     private var suggestWeatherTitle: TextView? = null
     private var suggestWeatherIcon: WeatherIcon? = null
     private var suggestWeather: TextView? = null
@@ -3192,10 +3195,14 @@ class HomeActivity : Activity() {
                 suggestPrayerIn = label("", 13, prayerColor, 700)
                 addView(suggestPrayerIn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
                 addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
-                addView(label("Mosquée la plus proche  ›", 12, studioBlue, 700))
+                // The day's five prayers, the next one in colour.
+                suggestDay = row()
+                addView(suggestDay, LinearLayout.LayoutParams(-1, -2))
+                addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(label("Mosquée la plus proche  ›", 13, studioBlue, 700))
                 contentDescription = "Chercher une mosquée proche"
                 setOnClickListener { if (!navigation.search(QuickSearch.MOSQUE.query)) navMissing() }
-            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            }, LinearLayout.LayoutParams(-1, 0, 1.45f))
             addView(card {
                 suggestWeatherTitle = caps("", muted)
                 addView(suggestWeatherTitle)
@@ -3228,11 +3235,11 @@ class HomeActivity : Activity() {
                             addView(ImageView(context).apply {
                                 setImageResource(search.icon)
                                 imageTintList = ColorStateList.valueOf(studioBlue)
-                            }, LinearLayout.LayoutParams(dp(16), dp(16)))
-                            addView(label(search.label, 12, text, 700), wrap().apply { marginStart = dp(6) })
+                            }, LinearLayout.LayoutParams(dp(20), dp(20)))
+                            addView(label(search.label, 14, text, 700), wrap().apply { marginStart = dp(6) })
                             contentDescription = search.label
                             setOnClickListener { if (!navigation.search(search.query)) navMissing() }
-                        }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { if (i == 0) marginEnd = dp(6) })
+                        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { if (i == 0) marginEnd = dp(6) })
                     }
                 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
             }
@@ -3266,6 +3273,18 @@ class HomeActivity : Activity() {
         }.getOrNull()
         prayerView.text = next?.prayer?.label ?: "Salat"
         suggestPrayerTime?.text = next?.dateTime?.toLocalTime()?.toString().orEmpty()
+        suggestDay?.let { line ->
+            line.removeAllViews()
+            val day = runCatching { info.prayerTimes(info.city.value, (next?.dateTime ?: LocalDateTime.now()).toLocalDate()) }.getOrDefault(emptyList())
+            day.forEach { moment ->
+                val mark = moment.prayer == next?.prayer
+                line.addView(column().apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    addView(label(moment.prayer.label, 10, if (mark) prayerColor else muted, 700).apply { maxLines = 1 })
+                    addView(label(moment.dateTime.toLocalTime().toString(), 13, if (mark) prayerColor else text, 700))
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+        }
         suggestPrayerIn?.text = next?.let {
             val minutes = Duration.between(LocalDateTime.now(), it.dateTime).toMinutes()
             when {
@@ -3297,11 +3316,11 @@ class HomeActivity : Activity() {
                     addView(ImageView(context).apply {
                         setImageResource(icon)
                         imageTintList = ColorStateList.valueOf(studioBlue)
-                    }, FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER))
-                }, LinearLayout.LayoutParams(dp(28), dp(28)))
+                    }, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
+                }, LinearLayout.LayoutParams(dp(34), dp(34)))
                 addView(column().apply {
-                    addView(label(title, 13, text, 700).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                    addView(label(detail, 10, muted).apply { maxLines = 1 })
+                    addView(label(title, 15, text, 700).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                    addView(label(detail, 11, muted).apply { maxLines = 1 })
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(9) })
                 contentDescription = "Aller à $title"
                 setOnClickListener { action() }
@@ -3448,7 +3467,9 @@ class HomeActivity : Activity() {
             alerted = true
             RoadWatch.beep(400)
         } else if (limit == null || kmh <= limit - 3) alerted = false
-        islandOver = if (limit != null && kmh > limit) "$kmh km/h · limite $limit" else null
+        // The Cabine's large red figure beside the sign says it already, while it is in view.
+        val shownLarge = cabin && roadGauge != null && shownPage == Page.HOME && ::pager.isInitialized && pager.page == 0
+        islandOver = if (limit != null && kmh > limit && !shownLarge) "$kmh km/h · limite $limit" else null
         renderIsland()
         quiet?.speed(state.speed.kmh, limit != null && kmh > limit)
         if (shownPage == Page.TRIP) tripValues?.invoke()

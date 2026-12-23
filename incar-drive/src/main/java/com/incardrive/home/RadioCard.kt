@@ -334,7 +334,8 @@ internal class RadioCard(private val home: HomeActivity, private val command: (L
         stripLabel.setTextColor(if (programme != null) green else home.muted)
         strip.text = programme ?: listOfNotNull(state.title, state.subtitle?.takeIf { it.isNotBlank() }).joinToString(" · ")
         // Without a programme the line would only repeat the station and its genre, already shown above it.
-        stripRow?.visibility = if (programme != null) View.VISIBLE else View.INVISIBLE
+        // Cabine: its place goes to the logos of the last radios, which are easier to touch larger.
+        stripRow?.visibility = if (programme != null) View.VISIBLE else if (showRecents) View.GONE else View.INVISIBLE
         strip.contentDescription = programme?.let { listOfNotNull("Émission en cours : $it", hours?.let { h -> "de $h" }).joinToString(" ") }
         // A recitation has a length: it is not a live radio.
         live.visibility = if (state.playing && state.durationMs <= 0) View.VISIBLE else View.INVISIBLE
