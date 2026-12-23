@@ -184,7 +184,6 @@ class RadioActivity : ComponentActivity() {
     private lateinit var stationSearch: EditText
     private lateinit var worldRegion: TextView
     private lateinit var sortButton: TextView
-    private lateinit var categoryButton: TextView
     private lateinit var stationToolbar: View
     private lateinit var chipScroller: View
     private lateinit var chipBar: LinearLayout
@@ -848,8 +847,6 @@ class RadioActivity : ComponentActivity() {
         carScreen && !television && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     }
 
-    // The Maps and YouTube buttons were removed at the listener's request: the player keeps its own controls.
-    private fun companionButtons(): List<ImageButton> = emptyList()
     private val miniMode get() = MiniPlayerMode.restore(prefs)
     // Android's own picture-in-picture window, when the listener chose it and the system offers it.
     private val miniPlayerEnabled get() = miniPlayerSupported && miniMode == MiniPlayerMode.WINDOW
@@ -1391,11 +1388,6 @@ class RadioActivity : ComponentActivity() {
             setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_radio_sort, 0, 0, 0)
             compoundDrawablePadding = dp(6)
         }
-        categoryButton = button("Genres") {}.apply {
-            textSize = if (carScreen) 14f else 12f
-            maxLines = 1
-            setPadding(dp(4), 0, dp(4), 0)
-        }
         stationSearch = EditText(context).apply {
             if (tvGuide) id = View.generateViewId()
             hint = if (tightLandscape || touchGuide && resources.configuration.screenWidthDp < 700) "Chercher" else "Rechercher…"
@@ -1535,10 +1527,6 @@ class RadioActivity : ComponentActivity() {
 
     private fun activeSort(): StationSort = StationSort.options(tab)
         .firstOrNull { it.name == prefs.getString("sort_${tab.name}", null) } ?: StationSort.DEFAULT
-
-    // The theme chips (Infos, Sport, Hits…) were removed at the owner's request, so the Maroc list always shows every
-    // station; a theme saved by an older version must not keep hiding stations with no way back.
-    private fun activeCategory(): MoroccoCategory = MoroccoCategory.ALL
 
     private fun activeQuranSection(): QuranSection? =
         QuranSection.entries.firstOrNull { it.name == prefs.getString("quran_section", null) }
@@ -2090,13 +2078,11 @@ class RadioActivity : ComponentActivity() {
             playerFavorite = favoriteButton
             listOf(previous, next, favoriteButton).forEach { roundControl(it) }
             roundControl(playButton, primary = true)
-            val companions = companionButtons().onEach { roundControl(it) }
-            val gap = dp(if (companions.isNotEmpty()) 9 else if (short) 12 else 16)
+            val gap = dp(if (short) 12 else 16)
             addView(previous, LinearLayout.LayoutParams(side, side))
             addView(playButton, LinearLayout.LayoutParams(main, main).apply { marginStart = gap; marginEnd = gap })
             addView(next, LinearLayout.LayoutParams(side, side))
             addView(favoriteButton, LinearLayout.LayoutParams(side, side).apply { marginStart = gap })
-            companions.forEach { addView(it, LinearLayout.LayoutParams(side, side).apply { marginStart = gap }) }
         }, LinearLayout.LayoutParams(-1, -2).apply {
             if (band) {
                 marginStart = -dp(13)
@@ -2164,7 +2150,7 @@ class RadioActivity : ComponentActivity() {
                 val player = controller ?: return@setOnClickListener
                 val current = findStation(player.currentMediaItem?.mediaId)
                 if (current != null && current in Stations.snrt &&
-                    player.playerError?.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) offerSnrtLive(current)
+                    player.playerError != null) offerSnrtLive(current)
             }
         }
         return row().apply {
@@ -2263,10 +2249,6 @@ class RadioActivity : ComponentActivity() {
                 if (roundControls) roundControl(favoriteButton)
                 addView(favoriteButton, controlParams(controlHeight).apply { marginStart = dp(6) })
             }
-            companionButtons().forEach {
-                if (roundControls) roundControl(it)
-                addView(it, controlParams(controlHeight).apply { marginStart = dp(6) })
-            }
         }, LinearLayout.LayoutParams(if (wide) -1 else -2, if (roundControls) -2 else controlHeight))
     }
 
@@ -2292,7 +2274,7 @@ class RadioActivity : ComponentActivity() {
         }
 
     private sealed interface ListEntry {
-        data class Heading(val title: String, val rightAligned: Boolean) : ListEntry
+        data class Heading(val title: String) : ListEntry
         data class Station(val radio: RadioStation, val number: Int) : ListEntry
         data object DirectoryPage : ListEntry
     }
@@ -2818,7 +2800,7 @@ class RadioActivity : ComponentActivity() {
 
     private fun updateDirectory(resetScroll: Boolean = false) {
         val code = when {
-            tab == StationTab.MOROCCO && !radioFavoritesOnly && activeCategory() != MoroccoCategory.REGIONAL -> "MA"
+            tab == StationTab.MOROCCO && !radioFavoritesOnly -> "MA"
             tab == StationTab.WORLD -> country
             else -> null
         }
@@ -2828,14 +2810,13 @@ class RadioActivity : ComponentActivity() {
 
     private fun renderRows(resetScroll: Boolean = false) {
         val sort = activeSort()
-        val category = activeCategory()
         val notes = mutableMapOf<String, String>()
         val chapters = mutableMapOf<String, Int>()
         var listed = if (tab == StationTab.FOR_YOU) forYou().onEach { suggestion ->
             notes[suggestion.station.url] = suggestion.reason
             suggestion.chapter?.let { chapters[suggestion.station.url] = it }
         }.map(Suggestion::station) else Stations.visible(tab, favorites, query, radioFavoritesOnly, directory.stations,
-            directoryBookmarks, sort, category, favoriteOrder, activeQuranSection(),
+            directoryBookmarks, sort, MoroccoCategory.ALL, favoriteOrder, activeQuranSection(),
             customOrder = if (sort == StationSort.CUSTOM) ListeningPrefs.list(prefs, customOrderKey(tab)) else emptyList())
         if (tab == StationTab.QURAN) HerrazRecitations.findNumber(query)?.let { number ->
             // A surah name in the search offers that surah by Hicham El Herraz and by every reciter's whole Quran.
@@ -2876,14 +2857,14 @@ class RadioActivity : ComponentActivity() {
                     sort == StationSort.CUSTOM -> null
                     tab == StationTab.QURAN -> Stations.quranSection(station)?.label
                     tab == StationTab.MOROCCO && sort == StationSort.GROUPS -> Stations.group(station).label
-                    tab == StationTab.MOROCCO && sort == StationSort.DEFAULT && category == MoroccoCategory.ALL -> {
+                    tab == StationTab.MOROCCO && sort == StationSort.DEFAULT -> {
                         val group = Stations.group(station)
                         if (group == StationGroup.REGIONAL) group.label
                         else "RADIOS NATIONALES ET WEBRADIOS"
                     }
                     else -> null
                 }
-                if (section != null && section != previousSection) add(ListEntry.Heading(section, tab == StationTab.QURAN))
+                if (section != null && section != previousSection) add(ListEntry.Heading(section))
                 previousSection = section
                 add(ListEntry.Station(station, index + 1))
             }
@@ -2900,7 +2881,6 @@ class RadioActivity : ComponentActivity() {
         renderChips()
         sortButton.visibility = if (tab == StationTab.FOR_YOU) View.GONE else View.VISIBLE
         sortButton.contentDescription = "Trier les stations · ${sort.labelFor(tab)}"
-        categoryButton.visibility = View.GONE
         countryButton.visibility = if (tab == StationTab.WORLD) View.VISIBLE else View.GONE
         countryButton.text = "${StationDirectory.countryName(country)} ▾"
         countryButton.contentDescription = "Choisir un continent ou un pays · ${StationDirectory.countryName(country)}"
@@ -2912,7 +2892,7 @@ class RadioActivity : ComponentActivity() {
         empty.text = when {
             onRadioTab && radioFavoritesOnly && query.isBlank() -> "Aucune radio marocaine favorite"
             tab == StationTab.FAVORITES && favorites.isEmpty() -> if (carScreen) {
-                "Appuie longuement sur une station pour l’ajouter"
+                "Lance une station, puis touche l’étoile du lecteur"
             } else "Utilise l’étoile pour ajouter une station"
             directory.loading -> "Chargement des radios…"
             directory.failed -> "Annuaire indisponible"
@@ -2968,8 +2948,8 @@ class RadioActivity : ComponentActivity() {
             StationTab.QURAN -> {
                 addPlaceChip()
                 val selected = activeQuranSection()
-                addChip("الكل · Tout", null, selected == null, "Toutes les récitations") { chooseQuranSection(null) }
-                for (section in QuranSection.entries) addChip(section.label, null, section == selected, section.label) {
+                addChip("الكل · Tout", selected == null, "Toutes les récitations") { chooseQuranSection(null) }
+                for (section in QuranSection.entries) addChip(section.label, section == selected, section.label) {
                     chooseQuranSection(section)
                 }
             }
@@ -2983,18 +2963,18 @@ class RadioActivity : ComponentActivity() {
                         setPadding(dp(8), 0, dp(4), 0)
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     })
-                    for (code in fresh) addChip(StationDirectory.countryName(code), null, code == country,
+                    for (code in fresh) addChip(StationDirectory.countryName(code), code == country,
                         "Pays · ${StationDirectory.countryName(code)}") { chooseWorldCountry(code) }
                 }
                 countries(null, listOf(country) + recent)
                 countries("DIASPORA", listOf("FR", "BE", "ES", "NL", "IT", "DE", "CA", "GB", "US"))
                 countries("MONDE ARABE", listOf("DZ", "TN", "EG", "LB", "SA", "AE", "QA", "JO", "MR", "LY"))
-                addChip("Autres pays…", null, false, "Choisir un continent ou un pays") { chooseContinent() }
+                addChip("Autres pays…", false, "Choisir un continent ou un pays") { chooseContinent() }
             }
             StationTab.FAVORITES -> if (favorites.size > 1) {
-                addChip("Organiser", null, false, "Changer l’ordre des présélections", ::organizePresets)
+                addChip("Organiser", false, "Changer l’ordre des présélections", ::organizePresets)
                 val wheel = prefs.getBoolean(ListeningPrefs.WHEEL_PRESETS, false)
-                addChip(if (wheel) "Volant : présélections" else "Volant : toute la liste", null, wheel,
+                addChip(if (wheel) "Volant : présélections" else "Volant : toute la liste", wheel,
                     "Boutons du volant") { setWheelPresets(!wheel) }
             }
             StationTab.FOR_YOU -> Unit
@@ -3004,19 +2984,19 @@ class RadioActivity : ComponentActivity() {
 
     /** With « Mon ordre » active, a chip opens the editor where stations are dragged into place. */
     private fun addPlaceChip() {
-        if (activeSort() == StationSort.CUSTOM) addChip("≡  Placer les stations", null, false,
+        if (activeSort() == StationSort.CUSTOM) addChip("≡  Placer les stations", false,
             "Placer les stations dans mon ordre", ::organizeTab)
     }
 
-    private fun addChip(text: String, count: Int?, selected: Boolean, description: String, action: () -> Unit) {
-        val chip = label(if (count == null) text else "$text  $count", 13, if (selected) accent else textColor, bold = true).apply {
+    private fun addChip(text: String, selected: Boolean, description: String, action: () -> Unit) {
+        val chip = label(text, 13, if (selected) accent else textColor, bold = true).apply {
             gravity = Gravity.CENTER
             maxLines = 1
             setPadding(dp(14), 0, dp(14), 0)
             background = pressable(R.drawable.radio_chip_state)
             isSelected = selected
             isFocusable = true
-            contentDescription = if (count == null) description else "$description · $count stations"
+            contentDescription = description
             stateDescription = if (selected) "Sélectionné" else null
             remoteFocus()
             setRadioClick(action)
@@ -3410,9 +3390,7 @@ class RadioActivity : ComponentActivity() {
             waitingForNetwork && !playing ->
                 if (player.sessionExtras.getBoolean(PlaybackService.NETWORK_UNAVAILABLE)) "Connexion perdue · reprise automatique"
                 else "Flux interrompu · reprise automatique"
-            player.playerError?.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && station in Stations.snrt ->
-                "SNRT refuse la lecture ici · toucher pour SNRT Live"
-            player.playerError != null && station in Stations.snrt -> "Flux SNRT inaccessible · réessayer"
+            player.playerError != null && station in Stations.snrt -> "La SNRT ne répond pas · réessayer"
             player.playerError?.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "Source inaccessible · réessayer"
             player.playerError != null -> "Flux indisponible · réessayer"
             live -> ""
@@ -3445,8 +3423,9 @@ class RadioActivity : ComponentActivity() {
             else -> "Écouter"
         }
         enable(playButton, (player != null && (station != null || rows.isNotEmpty())) || connectionFailed)
-        enable(previous, player != null && rows.size > 1)
-        enable(next, player != null && rows.size > 1)
+        val canStep = player != null && (rows.size > 1 || player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM))
+        enable(previous, canStep)
+        enable(next, canStep)
         playerFavorite?.let { bindFavorite(it, station) }
         val selectedStationId = active ?: savedStation?.url
         val stationChanged = highlighted?.first != selectedStationId
@@ -3696,11 +3675,6 @@ class RadioActivity : ComponentActivity() {
             return
         }
         val current = findStation(player.currentMediaItem?.mediaId)
-        if (current != null && current in Stations.snrt &&
-            player.playerError?.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
-            offerSnrtLive(current)
-            return
-        }
         val playable = player.playerError == null && player.playbackState != Player.STATE_ENDED
         when {
             (playable || waitingForNetwork(player)) && player.playWhenReady -> player.pause()
@@ -3714,32 +3688,19 @@ class RadioActivity : ComponentActivity() {
         return LuxeRadio.State.entries.firstOrNull { it.name == value } ?: LuxeRadio.State.IDLE
     }
 
-    /**
-     * The SNRT's CDN now refuses its radio streams outside its own player (HTTP 403 on the access token). The app does
-     * not imitate that player: it says so and opens the official SNRT Live page for the station.
-     */
+    /** The SNRT's page gives no sound: again here, or in the official SNRT Live app. */
     private fun offerSnrtLive(station: RadioStation) {
         val page = station.url.takeIf { it.startsWith("https://snrtlive.ma/") } ?: "https://snrtlive.ma/fr"
-        val app = SnrtLiveApp.launch(this)
+        val app = packageManager.getLaunchIntentForPackage("ma.snrt.live")
         AlertDialog.Builder(this).setTitle(station.name)
-            .setMessage("La SNRT bloque pour l’instant la lecture de ses radios en dehors de son lecteur officiel. " +
-                (if (app != null) "Tu peux l’écouter dans l’application SNRT Live" else "Tu peux l’écouter sur SNRT Live") +
-                ", ou réessayer plus tard ici.\n\nPour la faire jouer ici comme Luxe Radio, touche « Vérifier SNRT Live » " +
-                "et envoie une photo du résultat.")
+            .setMessage("Le lecteur officiel de la SNRT ne répond pas. Le réseau est peut-être faible. Réessaie, ou écoute-la " +
+                if (app != null) "dans l’application SNRT Live." else "sur le site SNRT Live.")
             .setNegativeButton("Réessayer") { _, _ -> select(station) }
-            .setNeutralButton("Vérifier SNRT Live") { _, _ -> showSnrtProbe() }
             .setPositiveButton("Ouvrir SNRT Live") { _, _ ->
                 val opened = app != null && runCatching { startActivity(app) }.isSuccess
                 if (!opened) runCatching { startActivity(Intent(Intent.ACTION_VIEW, page.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)) }
                     .onFailure { Toast.makeText(this, "Navigateur indisponible", Toast.LENGTH_SHORT).show() }
             }.show().apply { window?.setBackgroundDrawableResource(R.drawable.radio_dialog) }
-    }
-
-    /** What the official SNRT Live app offers a car, to photograph: the radios can then be played through it. */
-    private fun showSnrtProbe() {
-        val dialog = AlertDialog.Builder(this).setTitle("SNRT Live").setMessage("Vérification…")
-            .setPositiveButton("Fermer", null).show().apply { window?.setBackgroundDrawableResource(R.drawable.radio_dialog) }
-        SnrtLiveApp.probe(this) { text -> if (dialog.isShowing) dialog.setMessage(text) }
     }
 
     private fun offerLuxeSetup(install: Boolean) {
@@ -3795,7 +3756,9 @@ class RadioActivity : ComponentActivity() {
         if (station.countryCode != null) {
             directoryBookmarks = listOf(station) + directoryBookmarks.filter { it.url != station.url }
         }
-        directoryBookmarks = directoryBookmarks.filter { it.url == savedStation?.url || it.url in favorites }
+        // The last stations heard too, so that the home screen can play them again.
+        val recents = ListeningPrefs.list(prefs, ListeningPrefs.RECENT_STATIONS)
+        directoryBookmarks = directoryBookmarks.filter { it.url == savedStation?.url || it.url in favorites || it.url in recents }
         prefs.edit().putStringSet("favorites", favorites).putString("last_station", savedStation?.url)
             .putString("directory_bookmarks", StationDirectory.encode(directoryBookmarks)).apply()
     }
@@ -3809,6 +3772,12 @@ class RadioActivity : ComponentActivity() {
         if (TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(text, 0, text.length)) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
 
     private fun skip(direction: Int) {
+        // An empty tab or a search with one result: the service steps through the whole list.
+        if (rows.size < 2) {
+            switchDirection = direction
+            if (direction < 0) controller?.seekToPreviousMediaItem() else controller?.seekToNextMediaItem()
+            return
+        }
         val current = controller?.currentMediaItem?.mediaId ?: savedStation?.url
         RadioQueue.neighbor(rows, current, direction)?.let {
             switchDirection = direction

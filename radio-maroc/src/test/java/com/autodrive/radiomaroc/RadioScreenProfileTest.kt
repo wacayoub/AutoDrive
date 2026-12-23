@@ -16,7 +16,6 @@ class RadioScreenProfileTest {
         assertTrue(screen.touchGuide)
         assertTrue(screen.showDashboardTiles)
         assertFalse(screen.shortTouchGuide)
-        assertFalse(screen.singleColumnGuide)
         assertEquals(52, screen.tvGuideRowDp)
     }
 
@@ -26,7 +25,6 @@ class RadioScreenProfileTest {
         assertTrue(screen.touchGuide)
         assertFalse(screen.showDashboardTiles)
         assertTrue(screen.shortTouchGuide)
-        assertTrue(screen.singleColumnGuide)
         assertTrue(screen.shortLandscape)
         assertEquals(52, screen.tvGuideRowDp)
     }

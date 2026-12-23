@@ -97,8 +97,6 @@ internal object HerrazRecitations {
     /** Playlist position of surah [number], or null when this recitation does not include it. */
     fun indexOf(number: Int): Int? = chapters.indexOfFirst { it.number == number }.takeIf { it >= 0 }
 
-    fun chapter(number: Int): Chapter? = chapters.firstOrNull { it.number == number }
-
     /**
      * The surah a search names, in Arabic or Latin letters ("الكهف", "kahf", "Al-Kahf", "ya sin").
      * Exact names win over prefixes, so "nas" finds An-Nas rather than An-Nasr.

@@ -16,6 +16,7 @@ import androidx.annotation.OptIn
 import androidx.core.graphics.drawable.toBitmap
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Metadata
@@ -26,6 +27,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
@@ -68,13 +70,10 @@ internal class PlaybackService : MediaLibraryService() {
         const val PROGRAMME_HOURS = "com.autodrive.radiomaroc.PROGRAMME_HOURS"
         const val LUXE_STATE = "com.autodrive.radiomaroc.LUXE_STATE"
         private const val LUXE_STARTED = "luxe_started"
-        // A Herraz pause longer than this rejoins the live position on play, like tuning back into a radio.
-        private const val HERRAZ_REJOIN_MS = 30_000L
+        // A pause (or a call) longer than this rejoins the live position on play, like tuning back into a radio.
+        private const val REJOIN_MS = 30_000L
+        private const val RECITATION_PLACE = "recitation_place_"
         const val RETRY_PENDING = "com.autodrive.radiomaroc.RETRY_PENDING"
-        private const val RETRY_FIRST_DELAY_MS = 2_000L
-        private const val RETRY_MAX_DELAY_MS = 30_000L
-        // About ten minutes of attempts before leaving the error on screen for the listener.
-        private const val RETRY_MAX_ATTEMPTS = 24
         val LUXE_OBSERVE = SessionCommand("com.autodrive.radiomaroc.LUXE_OBSERVE", Bundle.EMPTY)
         val LUXE_PLAY = SessionCommand("com.autodrive.radiomaroc.LUXE_PLAY", Bundle.EMPTY)
         val LUXE_PAUSE = SessionCommand("com.autodrive.radiomaroc.LUXE_PAUSE", Bundle.EMPTY)
@@ -132,8 +131,8 @@ internal class PlaybackService : MediaLibraryService() {
     private lateinit var luxe: LuxeRadio
     private var luxeState = LuxeRadio.State.IDLE
     private var luxeProgramme: String? = null
-    private var herrazPausedAt = 0L
-    private val snrtAccess = SnrtAccess()
+    private var silentSince = 0L
+    private var audioFormat: Format? = null
     private lateinit var connectivity: ConnectivityManager
     private var validatedNetwork: Network? = null
     private var networkUnavailable = false
@@ -147,7 +146,13 @@ internal class PlaybackService : MediaLibraryService() {
     private val retryStream = Runnable {
         setRetryPending(false)
         if (session == null) return@Runnable
-        if (engine.playWhenReady && engine.playerError != null && !networkUnavailable) engine.prepare()
+        if (engine.playWhenReady && !networkUnavailable) resumeStream()
+    }
+    private val rememberPlace = object : Runnable {
+        override fun run() {
+            saveRecitationPlace()
+            if (engine.playWhenReady) retryHandler.postDelayed(this, 60_000)
+        }
     }
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
@@ -170,6 +175,8 @@ internal class PlaybackService : MediaLibraryService() {
                 cancelStreamRetry(resetAttempts = true)
                 playedSinceSelection = false
                 failuresSinceSelection = 0
+                silentSince = 0L
+                audioFormat = null
             }
             if (changed && !radioScreenActive) {
                 mediaItem?.mediaMetadata?.title?.takeIf { it.isNotBlank() }?.let(stationPopup::show)
@@ -182,6 +189,15 @@ internal class PlaybackService : MediaLibraryService() {
         override fun onPlaybackStateChanged(playbackState: Int) {
             applySoundProfile()
             updateDolbySession()
+            // A radio has no end: its server closed the connection (a restart, a slow network). Tuned in again.
+            if (playbackState == Player.STATE_ENDED && engine.playWhenReady && !networkUnavailable &&
+                isLive(engine.currentMediaItem)) retryLater()
+        }
+
+        override fun onPlaybackSuppressionReasonChanged(reason: Int) {
+            // A call: after a long one, the radio goes on live rather than from the old buffer.
+            if (reason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) silentSince = SystemClock.elapsedRealtime()
+            else if (engine.playWhenReady) rejoinLive()
         }
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) = updateDolbySession()
@@ -195,24 +211,17 @@ internal class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            val id = engine.currentMediaItem?.mediaId
-            if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && Stations.snrt.any { it.url == id }) {
-                snrtAccess.clear()
-            }
             handleStreamError(error)
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (!playWhenReady) {
                 cancelStreamRetry(resetAttempts = true)
-                herrazPausedAt = SystemClock.elapsedRealtime()
-            } else if (engine.currentMediaItem?.mediaId == HerrazRecitations.SOURCE && herrazPausedAt > 0 &&
-                SystemClock.elapsedRealtime() - herrazPausedAt > HERRAZ_REJOIN_MS) {
-                // Like a radio, Herraz resumes where the broadcast is now rather than where it was paused.
-                val (index, position) = HerrazRecitations.live(System.currentTimeMillis())
-                engine.seekTo(index, position)
-            }
-            if (playWhenReady) herrazPausedAt = 0L
+                silentSince = SystemClock.elapsedRealtime()
+                saveRecitationPlace()
+            } else rejoinLive()
+            retryHandler.removeCallbacks(rememberPlace)
+            if (playWhenReady) retryHandler.postDelayed(rememberPlace, 60_000)
         }
 
         override fun onEvents(player: Player, events: Player.Events) {
@@ -223,7 +232,7 @@ internal class PlaybackService : MediaLibraryService() {
                 if (!playedSinceSelection) markAvailable(player.currentMediaItem?.mediaId)
                 playedSinceSelection = true
             }
-            recoverPlayback(player)
+            recoverPlayback()
         }
     }
 
@@ -248,9 +257,7 @@ internal class PlaybackService : MediaLibraryService() {
             .setConnectTimeoutMs(7_000)
             .setReadTimeoutMs(10_000)
         val broadcastNetwork = ResolvingDataSource.Factory(network) { request ->
-            val authorized = snrtAccess.authorize(request.uri)
-            if (authorized != request.uri) request.withUri(authorized)
-            else if (request.uri.scheme == "https" && request.uri.host == Stations.RADIO_2M_STREAM_HOST &&
+            if (request.uri.scheme == "https" && request.uri.host == Stations.RADIO_2M_STREAM_HOST &&
                 request.uri.path?.startsWith("/live/eds/radio_2m/") == true) request.withAdditionalHeaders(
                 mapOf("Origin" to "https://radio2m.ma", "Referer" to "https://radio2m.ma/"),
             ) else request
@@ -278,14 +285,28 @@ internal class PlaybackService : MediaLibraryService() {
             .build()
         engine.addListener(recoveryListener)
         engine.addAnalyticsListener(object : AnalyticsListener {
+            override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format,
+                decoderReuseEvaluation: DecoderReuseEvaluation?) {
+                audioFormat = format
+                session?.setSessionExtras(sessionExtras())
+            }
+
             override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
                 applySoundProfile()
             }
         })
         radioPreferences.registerOnSharedPreferenceChangeListener(preferenceListener)
         applySoundProfile()
-        snrtWeb = SnrtWebPlayer(this) { sessionPlayer.refreshSnrt() }
-        sessionPlayer = RadioSessionPlayer(engine, { stationQueue().size > 1 }, ::changeStation) { snrtWeb.state }
+        snrtWeb = SnrtWebPlayer(this) { state ->
+            if (state == SnrtWebPlayer.State.PLAYING) {
+                markAvailable(engine.currentMediaItem?.mediaId)
+                playedSinceSelection = true
+            }
+            sessionPlayer.refresh()
+        }
+        sessionPlayer = RadioSessionPlayer(engine, { stationQueue().size > 1 }, ::changeStation, { snrtWeb.state },
+            resumeSnrt = { SnrtWebPlayer.pageOf(engine.currentMediaItem?.mediaId)?.let { snrtWeb.play(it, now = true) } },
+            recovering = ::recovering)
         engine.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAY_WHEN_READY_CHANGED,
@@ -373,9 +394,10 @@ internal class PlaybackService : MediaLibraryService() {
                     mediaItems: List<MediaItem>): ListenableFuture<List<MediaItem>> {
                     val own = isOwnController(controller)
                     val favorites = if (own) emptyList() else carFavorites()
+                    val known = if (own) emptyList() else rememberedStations()
                     var selectedQueue: List<RadioStation>? = null
                     val resolved = mediaItems.flatMap { item ->
-                        val selection = CarRadioLibrary.selection(item.mediaId, favorites)
+                        val selection = CarRadioLibrary.selection(item.mediaId, favorites, known)
                             ?: item.requestMetadata.searchQuery?.let { query ->
                                 CarRadioLibrary.stationForQuery(query, lastStationId(), favorites)
                                     ?.let { CarRadioLibrary.selection(it.url, favorites) }
@@ -388,6 +410,10 @@ internal class PlaybackService : MediaLibraryService() {
                         } else {
                             emptyList()
                         }
+                    }
+                    // An unknown station is refused, so that what plays now goes on.
+                    if (resolved.isEmpty() && mediaItems.isNotEmpty()) {
+                        return Futures.immediateFailedFuture(UnsupportedOperationException("Station inconnue"))
                     }
                     if (resolved.isNotEmpty()) {
                         carQueue = if (own) null else selectedQueue
@@ -409,6 +435,7 @@ internal class PlaybackService : MediaLibraryService() {
                         ?.getInt(ListeningPrefs.HERRAZ_CHAPTER, 0)?.takeIf { it > 0 }
                     return Futures.transform(onAddMediaItems(session, controller, mediaItems), { resolved ->
                         val (index, position) = when {
+                            mushaf != null && mushafSurah == null && resolved.size == mushaf.surahs.size -> recitationPlace(mushaf)
                             mushaf != null && resolved.size == mushaf.surahs.size ->
                                 Mushaf.startIndex(mushaf, mushafSurah) to 0L
                             herraz == null || resolved.size != HerrazRecitations.chapters.size -> startIndex to startPositionMs
@@ -422,20 +449,20 @@ internal class PlaybackService : MediaLibraryService() {
                 override fun onPlaybackResumption(session: MediaSession, controller: MediaSession.ControllerInfo):
                     ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
                     val favorites = carFavorites()
-                    val station = CarRadioLibrary.stationForQuery("", lastStationId(), favorites)
+                    val station = CarRadioLibrary.stationForQuery("", lastStationId(), favorites, rememberedStations())
                     if (!isOwnController(controller)) {
                         carQueue = station?.let { CarRadioLibrary.selection(it.url, favorites)?.queue }
                     }
                     val (index, position) = if (station == Stations.herrazStation) {
                         HerrazRecitations.live(System.currentTimeMillis())
-                    } else 0 to C.TIME_UNSET
+                    } else Mushaf.of(station)?.let(::recitationPlace) ?: (0 to C.TIME_UNSET)
                     return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(
                         station?.let(Stations::playbackItems).orEmpty(), index, position,
                     ))
                 }
             }).setSessionActivity(reopen).setSessionExtras(sessionExtras()).build()
         connectivity.registerDefaultNetworkCallback(networkCallback, Handler(Looper.getMainLooper()))
-        scope.launch { visibleStations.collect { sessionPlayer.refreshStationCommands() } }
+        scope.launch { visibleStations.collect { sessionPlayer.refresh() } }
     }
 
     private fun sessionExtras() = Bundle().apply {
@@ -454,8 +481,7 @@ internal class PlaybackService : MediaLibraryService() {
                 putString(PROGRAMME_HOURS, it.hours)
             }
         }
-        if (::engine.isInitialized) {
-            val format = engine.audioFormat
+        audioFormat.let { format ->
             val codec = when (format?.sampleMimeType) {
                 "audio/mpeg" -> "MP3"
                 "audio/mp4a-latm" -> "AAC"
@@ -511,18 +537,19 @@ internal class PlaybackService : MediaLibraryService() {
             return
         }
         if (engine.playbackState != Player.STATE_IDLE || engine.playerError != null) engine.stop()
-        if (engine.playWhenReady) {
-            if (snrtWeb.state != SnrtWebPlayer.State.FAILED || engine.playerError == null) snrtWeb.play(page)
-        } else snrtWeb.pause()
-        sessionPlayer.refreshSnrt()
+        if (engine.playWhenReady) snrtWeb.play(page) else snrtWeb.pause()
+        sessionPlayer.refresh()
     }
 
     private fun lastStationId(): String? = radioPreferences.getString("last_station", null)
 
+    /** The foreign stations kept by the app: the favourites and the last ones heard. */
+    private fun rememberedStations(): List<RadioStation> =
+        StationDirectory.decode(radioPreferences.getString("directory_bookmarks", null).orEmpty())
+
     private fun carFavorites(): List<RadioStation> {
         val ids = radioPreferences.getStringSet("favorites", emptySet()).orEmpty()
-        return CarRadioLibrary.favorites(ids,
-            StationDirectory.decode(radioPreferences.getString("directory_bookmarks", null).orEmpty()),
+        return CarRadioLibrary.favorites(ids, rememberedStations(),
             ListeningPrefs.favoriteOrder(radioPreferences, ids))
     }
 
@@ -558,7 +585,8 @@ internal class PlaybackService : MediaLibraryService() {
             carFavorites().takeIf { it.size > 1 }?.let { return it }
         }
         return carQueue?.takeIf { queue -> queue.any { it.url == current } }
-            ?: visibleStations.value ?: if (quranStations.any { it.url == current }) quranStations else moroccoStations
+            // A search with one result, or an empty tab, leaves nothing to step through: the whole list then.
+            ?: visibleStations.value?.takeIf { it.size > 1 } ?: if (quranStations.any { it.url == current }) quranStations else moroccoStations
     }
 
     private fun changeStation(direction: Int) {
@@ -568,17 +596,20 @@ internal class PlaybackService : MediaLibraryService() {
         if (station.countryCode != null) {
             val prefs = radioPreferences
             val favorites = prefs.getStringSet("favorites", emptySet()).orEmpty()
-            val bookmarks = StationDirectory.decode(prefs.getString("directory_bookmarks", null).orEmpty())
-            val retained = bookmarks.filter { it.url != station.url && it.url in favorites }
+            val recents = ListeningPrefs.list(prefs, ListeningPrefs.RECENT_STATIONS)
+            val retained = rememberedStations().filter { it.url != station.url && (it.url in favorites || it.url in recents) }
             prefs.edit().putString("last_station", station.url)
                 .putString("directory_bookmarks", StationDirectory.encode(listOf(station) + retained)).apply()
         }
         if (station == Stations.herrazStation) {
             val (index, position) = HerrazRecitations.live(System.currentTimeMillis())
-            engine.setMediaItems(Stations.playbackItems(station), index, position)
-        } else engine.setMediaItems(Stations.playbackItems(station))
-        engine.prepare()
-        engine.play()
+            sessionPlayer.setMediaItems(Stations.playbackItems(station), index, position)
+        } else {
+            val (index, position) = Mushaf.of(station)?.let(::recitationPlace) ?: (0 to C.TIME_UNSET)
+            sessionPlayer.setMediaItems(Stations.playbackItems(station), index, position)
+        }
+        sessionPlayer.prepare()
+        sessionPlayer.play()
     }
 
     private fun watchStation(item: MediaItem?) {
@@ -726,45 +757,77 @@ internal class PlaybackService : MediaLibraryService() {
         val current = session ?: return
         if (networkUnavailable == unavailable) return
         networkUnavailable = unavailable
-        if (unavailable) snrtAccess.clear()
-        else if (activeLogo == null) {
+        if (!unavailable && activeLogo == null) {
             artwork.retryFailures()
             activeItem?.let { item -> loadActiveLogo(item, Stations.all.firstOrNull { it.url == item.mediaId }) }
         }
         current.setSessionExtras(sessionExtras())
-        recoverPlayback(current.player)
+        recoverPlayback()
+        val page = SnrtWebPlayer.pageOf(engine.currentMediaItem?.mediaId)
+        if (!unavailable && page != null && engine.playWhenReady) snrtWeb.play(page, now = true)
+        sessionPlayer.refresh()
     }
 
-    private fun recoverPlayback(player: Player) {
-        if (!player.playWhenReady || player.currentMediaItem == null || player.playbackState == Player.STATE_ENDED) {
+    private fun isLive(item: MediaItem?): Boolean {
+        val id = item?.mediaId ?: return false
+        return id != HerrazRecitations.SOURCE && Stations.all.firstOrNull { it.url == id }?.let(Stations::isRecording) != true
+    }
+
+    /** The current stream broke in a way that a new connection may repair. */
+    private fun broken(): Boolean = engine.playerError?.errorCode?.let(StreamRecovery::isRetryable)
+        ?: (engine.playbackState == Player.STATE_ENDED && isLive(engine.currentMediaItem))
+
+    private fun recovering(): Boolean = engine.playWhenReady && engine.currentMediaItem != null && broken() &&
+        (retryPending || networkUnavailable)
+
+    /** Connects again: a radio at its live position, a recitation where it was. */
+    private fun resumeStream() {
+        if (!broken()) return
+        if (isLive(engine.currentMediaItem)) engine.seekToDefaultPosition()
+        engine.prepare()
+    }
+
+    /** After a long silence, a radio goes on from now and not from the sound kept before it. */
+    private fun rejoinLive() {
+        val silent = silentSince > 0 && SystemClock.elapsedRealtime() - silentSince > REJOIN_MS
+        silentSince = 0L
+        val id = engine.currentMediaItem?.mediaId
+        if (!silent || id == null || SnrtWebPlayer.pageOf(id) != null) return
+        if (id == HerrazRecitations.SOURCE) {
+            val (index, position) = HerrazRecitations.live(System.currentTimeMillis())
+            engine.seekTo(index, position)
+        } else if (isLive(engine.currentMediaItem)) {
+            engine.stop()
+            engine.seekToDefaultPosition()
+            engine.prepare()
+        }
+    }
+
+    /** Where a reciter's whole Quran was left, by surah number: the next drive goes on from there. */
+    private fun saveRecitationPlace() {
+        val recitation = Mushaf.of(engine.currentMediaItem?.mediaId) ?: return
+        val surah = recitation.surahs.getOrNull(engine.currentMediaItemIndex) ?: return
+        radioPreferences.edit().putString(RECITATION_PLACE + recitation.folder,
+            "$surah;${engine.currentPosition.coerceAtLeast(0)}").apply()
+    }
+
+    private fun recitationPlace(recitation: Mushaf.Recitation): Pair<Int, Long> =
+        Mushaf.place(recitation, radioPreferences.getString(RECITATION_PLACE + recitation.folder, null))
+
+    private fun recoverPlayback() {
+        if (!engine.playWhenReady || engine.currentMediaItem == null ||
+            (engine.playbackState == Player.STATE_ENDED && !broken())) {
             retryAfterOutage = false
             return
         }
-        val error = player.playerError?.errorCode
-        // While offline, SNRT token fetches and HLS segments surface as generic IO errors, not only connection ones.
-        val networkError = error != null && isRetryable(error)
         if (networkUnavailable) {
-            retryAfterOutage = error == null || networkError
-        } else if (retryAfterOutage && networkError) {
+            retryAfterOutage = engine.playerError == null || broken()
+        } else if (retryAfterOutage && broken()) {
             // Keep the current item's position and let the player retain its play/pause intent.
             retryAfterOutage = false
             cancelStreamRetry(resetAttempts = false)
-            player.prepare()
+            resumeStream()
         }
-    }
-
-    private fun isRetryable(errorCode: Int): Boolean = when (errorCode) {
-        PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
-        PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE,
-        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
-        PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW,
-        PlaybackException.ERROR_CODE_TIMEOUT,
-        PlaybackException.ERROR_CODE_UNSPECIFIED -> true
-        else -> false
     }
 
     private fun handleStreamError(error: PlaybackException) {
@@ -772,28 +835,26 @@ internal class PlaybackService : MediaLibraryService() {
         if (!networkUnavailable && !playedSinceSelection && ++failuresSinceSelection == 3) {
             markUnavailable(engine.currentMediaItem?.mediaId)
         }
-        // A recitation chapter that cannot be fetched should not end the whole recitation.
-        if (engine.hasNextMediaItem() && (error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ||
-                error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS || retryAttempt >= 1)) {
-            retryAttempt = 0
-            engine.seekToNextMediaItem()
-            engine.prepare()
-            return
+        val status = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+        when (StreamRecovery.decide(error.errorCode, status, engine.hasNextMediaItem(), networkUnavailable, retryAttempt,
+            playedSinceSelection)) {
+            // A surah missing on the server should not end the whole recitation.
+            StreamRecovery.Action.SKIP -> {
+                engine.seekToNextMediaItem()
+                engine.prepare()
+            }
+            StreamRecovery.Action.REJOIN -> {
+                engine.seekToDefaultPosition()
+                engine.prepare()
+            }
+            StreamRecovery.Action.RETRY -> retryLater()
+            // Outages are resumed by the network callback once Android reports a usable connection again.
+            StreamRecovery.Action.WAIT, StreamRecovery.Action.STOP -> Unit
         }
-        if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-            engine.seekToDefaultPosition()
-            engine.prepare()
-            return
-        }
-        // The SNRT refusing its streams outside its own player (403) is not an outage: no endless retries, the screen
-        // offers SNRT Live instead.
-        if (Stations.snrt.any { it.url == engine.currentMediaItem?.mediaId } &&
-            (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode in
-            setOf(401, 403)) return
-        // Outages are resumed by the network callback once Android reports a usable connection again.
-        if (networkUnavailable || !isRetryable(error.errorCode) || retryAttempt >= RETRY_MAX_ATTEMPTS) return
-        val delayMs = (RETRY_FIRST_DELAY_MS shl retryAttempt.coerceAtMost(4)).coerceAtMost(RETRY_MAX_DELAY_MS)
-        retryAttempt++
+    }
+
+    private fun retryLater() {
+        val delayMs = StreamRecovery.delayMs(retryAttempt++)
         retryHandler.removeCallbacks(retryStream)
         retryHandler.postDelayed(retryStream, delayMs)
         setRetryPending(true)
@@ -821,6 +882,7 @@ internal class PlaybackService : MediaLibraryService() {
         if (retryPending == pending) return
         retryPending = pending
         session?.setSessionExtras(sessionExtras())
+        if (::sessionPlayer.isInitialized) sessionPlayer.refresh()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -832,7 +894,8 @@ internal class PlaybackService : MediaLibraryService() {
             floating.hide()
         }
         stationPopup.dismiss()
-        retryHandler.removeCallbacks(retryStream)
+        if (engine.playWhenReady) saveRecitationPlace()
+        retryHandler.removeCallbacksAndMessages(null)
         connectivity.unregisterNetworkCallback(networkCallback)
         radioPreferences.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         dolbySession.update(0)

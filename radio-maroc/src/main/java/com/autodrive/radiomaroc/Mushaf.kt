@@ -77,6 +77,13 @@ internal object Mushaf {
     fun startIndex(recitation: Recitation, number: Int?): Int =
         number?.let { recitation.surahs.indexOf(it) }?.takeIf { it >= 0 } ?: 0
 
+    /** The playlist position and time of a saved « surah;milliseconds », or the beginning. */
+    fun place(recitation: Recitation, saved: String?): Pair<Int, Long> {
+        val parts = saved?.split(';').orEmpty()
+        val index = parts.getOrNull(0)?.toIntOrNull()?.let { recitation.surahs.indexOf(it) }?.takeIf { it >= 0 } ?: return 0 to 0L
+        return index to (parts.getOrNull(1)?.toLongOrNull()?.coerceAtLeast(0) ?: 0L)
+    }
+
     fun url(recitation: Recitation, number: Int) = HerrazRecitations.chapterUrl(recitation.station.url, number)
 }
 

@@ -88,17 +88,20 @@ internal object CarRadioLibrary {
         return itemForStation(station, folderId(id))
     }
 
-    fun selection(id: String, favorites: List<RadioStation>): Selection? {
+    /** [known]: other foreign stations the app remembers (the last ones heard), found by their address only. */
+    fun selection(id: String, favorites: List<RadioStation>, known: List<RadioStation> = emptyList()): Selection? {
         val folder = folderId(id)
         val stationId = if (folder == null) id else id.removePrefix("$BROWSE_PREFIX$folder/")
-        val station = stationsById[stationId] ?: favorites.firstOrNull { it.url == stationId } ?: return null
+        val station = stationsById[stationId] ?: favorites.firstOrNull { it.url == stationId }
+            ?: return known.firstOrNull { folder == null && it.url == stationId }?.let { Selection(it, listOf(it)) }
         val queue = if (folder == null) defaultQueue(station) else queueForFolder(folder, favorites)
             .takeIf { it.any { candidate -> candidate.url == stationId } } ?: return null
         return Selection(station, queue)
     }
 
-    fun stationForQuery(query: String, lastId: String?, favorites: List<RadioStation> = emptyList()): RadioStation? {
-        if (query.isBlank()) return lastId?.let { selection(it, favorites)?.station } ?: moroccoStations.firstOrNull()
+    fun stationForQuery(query: String, lastId: String?, favorites: List<RadioStation> = emptyList(),
+        known: List<RadioStation> = emptyList()): RadioStation? {
+        if (query.isBlank()) return lastId?.let { selection(it, favorites, known)?.station } ?: moroccoStations.firstOrNull()
         val key = RadioCatalogue.searchKey(query.take(160))
         val results = search(query, favorites)
         // A reciter's name also finds his whole Quran and Haram prayers: play his live radio, listed first.

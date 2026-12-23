@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -21,10 +23,16 @@ internal class SnrtWebPlayer(private val context: Context, private val onState: 
     companion object {
         private const val HOST = "snrtlive.ma"
         private const val START_TIMEOUT_MS = 45_000L
+        // The page's clock stands still: said after eight looks, and the page opened again 25 seconds later.
+        private const val STALLED_LOOKS = 8
+        private const val STALL_TIMEOUT_MS = 25_000L
+        private const val MAX_RELOADS = 4
+        // A pause longer than this closes the page: it would keep working (and fetching) out of sight.
+        private const val CLOSE_AFTER_PAUSE_MS = 60_000L
         private const val REGIONAL_PAGE = "https://$HOST/fr/radio-regionale"
         // The order of the regional page's logo carousel when it was checked (December 2026). Only a first guess:
         // the page is told the station is right only once it loads that station's own stream.
-        private val regionalOrder = listOf("radio_dakhla", "radio_agadir", "radio_houceima", "radio_tetouan",
+        internal val regionalOrder = listOf("radio_dakhla", "radio_agadir", "radio_houceima", "radio_tetouan",
             "radio_tanger", "radio_fes", "radio_marrakech", "radio_casablanca", "radio_oujda", "radio_meknes",
             "radio_laayoune")
 
@@ -73,6 +81,13 @@ internal class SnrtWebPlayer(private val context: Context, private val onState: 
     private var page: String? = null
     private var wanted = false
     private var lastTime = -1.0
+    private var stillLooks = 0
+    private var reloads = 0
+    // A slow head unit or network: the page has its player but needs longer, granted once per opening.
+    private var playerSeen = false
+    private var extended = false
+    private val reload = Runnable { page?.takeIf { wanted }?.let(::open) }
+    private val close = Runnable { if (state == State.PAUSED) closePage() }
     var state = State.IDLE
         private set
 
@@ -95,10 +110,24 @@ internal class SnrtWebPlayer(private val context: Context, private val onState: 
             handler.postDelayed(this, 1_000)
         }
     }
-    private val timeout = Runnable { if (state == State.CONNECTING) fail() }
+    private val timeout = Runnable { onTimeout() }
+
+    private fun onTimeout() {
+        if (state != State.CONNECTING) return
+        if (playerSeen && !extended) {
+            extended = true
+            waitFor(START_TIMEOUT_MS)
+        } else fail()
+    }
+
+    private fun waitFor(ms: Long) {
+        handler.removeCallbacks(timeout)
+        handler.postDelayed(timeout, ms)
+    }
 
     private fun report(value: String) {
-        if (!wanted || value == "none" || value.isEmpty()) return
+        if (!wanted || web == null || value == "none" || value.isEmpty()) return
+        playerSeen = true
         val parts = value.split(':')
         val time = parts.getOrNull(1)?.toDoubleOrNull() ?: return
         if ((parts.getOrNull(2)?.toIntOrNull() ?: 0) != 0) return fail()
@@ -106,12 +135,19 @@ internal class SnrtWebPlayer(private val context: Context, private val onState: 
         if (chosen < 0) return fail()
         val moving = chosen == 1 && parts[0] == "r" && time > lastTime && lastTime >= 0
         lastTime = time
+        stillLooks = if (moving) 0 else stillLooks + 1
         if (moving) {
             handler.removeCallbacks(timeout)
+            reloads = 0
             setState(State.PLAYING)
         } else if (parts[0] == "p" && state == State.PLAYING) {
             // The page paused itself (the WebView lost the audio focus to a call or another app).
             setState(State.PAUSED)
+        } else if (state == State.PLAYING && stillLooks >= STALLED_LOOKS) {
+            // A tunnel: the page says it plays but its sound no longer advances.
+            extended = true
+            setState(State.CONNECTING)
+            waitFor(STALL_TIMEOUT_MS)
         }
     }
 
@@ -126,28 +162,64 @@ internal class SnrtWebPlayer(private val context: Context, private val onState: 
                 val host = request.url.host.orEmpty()
                 return !(host == HOST || host.endsWith(".$HOST"))
             }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                // No network yet when the car starts: the page itself did not open.
+                if (request.isForMainFrame && view === web && wanted) fail()
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                // Android took the page's memory back (Maps in front): without this, the whole radio would be closed.
+                if (view === web) {
+                    closePage()
+                    if (wanted) fail()
+                } else view.destroy()
+                return true
+            }
         }
         web = this
     }
 
-    /** Starts the station's page, or resumes it when it is already open. */
-    fun play(stationPage: String) {
+    /**
+     * Starts the station's page, or resumes it when it is already open. [now] is the driver's own Play or the network
+     * coming back: a page waiting to be opened again, or given up, is then opened straight away.
+     */
+    fun play(stationPage: String, now: Boolean = false) {
         wanted = true
-        if (page != stationPage || web == null) {
-            page = stationPage
-            lastTime = -1.0
-            setState(State.CONNECTING)
-            // A fresh page each time: two regional stations share one page, only the part after # differs.
-            web?.destroy()
-            web = null
-            view().loadUrl(stationPage)
-            handler.removeCallbacks(timeout)
-            handler.postDelayed(timeout, START_TIMEOUT_MS)
-        } else if (state != State.PLAYING) {
-            setState(State.CONNECTING)
-            handler.removeCallbacks(timeout)
-            handler.postDelayed(timeout, START_TIMEOUT_MS)
+        handler.removeCallbacks(close)
+        if (page != stationPage) {
+            reloads = 0
+            return open(stationPage)
         }
+        when (state) {
+            State.PLAYING -> Unit
+            State.FAILED, State.CONNECTING -> if (web == null && now) {
+                reloads = 0
+                open(stationPage)
+            }
+            State.PAUSED, State.IDLE -> if (web == null) {
+                reloads = 0
+                open(stationPage)
+            } else {
+                stillLooks = 0
+                setState(State.CONNECTING)
+                waitFor(START_TIMEOUT_MS)
+                look()
+            }
+        }
+    }
+
+    private fun open(stationPage: String) {
+        // A fresh page each time: two regional stations share one page, only the part after # differs.
+        closePage()
+        page = stationPage
+        setState(State.CONNECTING)
+        view().loadUrl(stationPage)
+        waitFor(START_TIMEOUT_MS)
+        look()
+    }
+
+    private fun look() {
         handler.removeCallbacks(watch)
         handler.post(watch)
     }
@@ -156,28 +228,42 @@ internal class SnrtWebPlayer(private val context: Context, private val onState: 
         if (!wanted) return
         wanted = false
         handler.removeCallbacks(timeout)
+        handler.removeCallbacks(reload)
+        handler.removeCallbacks(watch)
         web?.evaluateJavascript("(function(){var m=document.querySelector('video,audio');if(m)m.pause();})()", null)
+        handler.postDelayed(close, CLOSE_AFTER_PAUSE_MS)
         setState(State.PAUSED)
     }
 
     /** Closes the page: another station plays, or the service ends. */
     fun stop() {
         wanted = false
-        handler.removeCallbacks(watch)
-        handler.removeCallbacks(timeout)
-        web?.let {
-            it.stopLoading()
-            it.loadUrl("about:blank")
-            it.destroy()
-        }
-        web = null
+        closePage()
         page = null
         setState(State.IDLE)
     }
 
+    private fun closePage() {
+        listOf(watch, timeout, reload, close).forEach(handler::removeCallbacks)
+        web?.let {
+            web = null
+            it.stopLoading()
+            it.destroy()
+        }
+        lastTime = -1.0
+        stillLooks = 0
+        playerSeen = false
+        extended = false
+    }
+
+    /** The page did not play: opened again a few times, later and later, before giving up until Play or the network. */
     private fun fail() {
-        stop()
-        setState(State.FAILED)
+        closePage()
+        if (reloads < MAX_RELOADS) {
+            handler.postDelayed(reload, 3_000L shl reloads)
+            reloads++
+            setState(State.CONNECTING)
+        } else setState(State.FAILED)
     }
 
     private fun setState(next: State) {

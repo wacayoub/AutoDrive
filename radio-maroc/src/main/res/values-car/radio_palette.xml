@@ -43,6 +43,5 @@
     <color name="radio_motif_bass">#FFBB60</color>
     <color name="radio_motif_mid">#64E4AC</color>
     <color name="radio_motif_treble">#9FB8D9</color>
-    <color name="radio_dolby_off">#A8ACB2</color>
     <color name="radio_icon_background">#1E2F2B</color>
 </resources>

@@ -1,3 +1,13 @@
+Révision complète de l’application.
+- Coupures : une radio dont le serveur coupait la connexion restait muette. Elle se relance maintenant toute seule, au direct. Après une longue coupure de réseau, elle continue d’essayer au lieu d’abandonner.
+- Radios SNRT : le lecteur officiel a plus de temps pour démarrer quand le réseau ou le boîtier est lent. Il se rouvre après une coupure, et le bouton Lecture d’Incar Drive ou du volant le relance. L’ancien message « SNRT refuse la lecture » était souvent faux ; il est corrigé. En pause, sa page se ferme après une minute.
+- المصحف كاملاً : la récitation reprend à la sourate et à l’endroit où tu l’avais laissée. Avec un réseau faible, elle ne saute plus de sourate.
+- Après une longue pause ou un long appel, les radios reprennent au direct, sans l’ancien son.
+- Suivant et Précédent (volant, Incar Drive, application) marchent aussi après une recherche ou sur un onglet vide.
+- Radios du monde : la dernière écoutée revient au démarrage de la voiture, même si elle n’est pas dans les favoris.
+- Incar Drive affiche « chargement » pendant une reprise, au lieu d’une erreur.
+- Retiré : « Vérifier SNRT Live », l’ancien accès direct aux flux SNRT et du code inutilisé.
+
 Radios régionales SNRT : Agadir, Al Hoceïma, Casablanca, Dakhla, Fès, Laâyoune, Marrakech, Meknès, Oujda, Tanger et Tétouan jouent à leur tour par le lecteur officiel SNRT Live, comme les radios nationales. L’application choisit la bonne ville sur la page régionale officielle, son coupé, et ne remet le son qu’une fois la bonne station chargée.
 
 Radios SNRT de retour : Radio Nationale, Chaîne Inter, Amazighe (Al Idaâ Al Amazighia) et Mohammed VI jouent de nouveau dans l’application, par le lecteur officiel SNRT Live ouvert en arrière-plan, comme Luxe Radio passe par son application. Lecture, pause, changement de station et écoute écran éteint marchent comme pour les autres radios. Les radios régionales SNRT gardent pour l’instant le bouton « Ouvrir SNRT Live ».

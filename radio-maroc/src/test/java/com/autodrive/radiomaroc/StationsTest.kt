@@ -152,9 +152,7 @@ class StationsTest {
         snrtRegional.forEach { station ->
             assertEquals(StationGroup.REGIONAL, Stations.group(station))
             assertTrue(Stations.isHls(station))
-            val directory = Stations.streamUrl(station).removePrefix("https://${Stations.SNRT_STREAM_HOST}/live/")
-                .removeSuffix("/playlist.m3u8")
-            assertTrue(directory in Stations.snrtStreamDirectories)
+            assertTrue(station.url.substringAfter("/live/").substringBefore('/') in SnrtWebPlayer.regionalOrder)
             assertEquals(null, BroadcastProgrammes.source(station))
         }
         val expected = setOf("Cap Radio", "Radio Tanger Med", "Marrakech Plus", "Skyrock Casablanca") +

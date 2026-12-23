@@ -154,9 +154,6 @@ internal object Stations {
         snrtRegional("Tétouan", "tetouan", "Tanger–Tétouan–Al Hoceïma", "تطوان"),
     ).toMap()
     val snrt = snrtNational + snrtRegional.keys
-    val snrtStreamDirectories = snrtPaths.values.toSet() + snrtRegional.keys.map {
-        it.url.substringAfter("/live/").substringBefore('/')
-    }
 
     private fun snrtRegional(city: String, mount: String, area: String, arabicCity: String) =
         RadioStation("SNRT Radio $city", "https://$SNRT_STREAM_HOST/live/radio_$mount/playlist.m3u8",
@@ -390,16 +387,6 @@ internal object Stations {
         tagThemeKeys.filter { (_, words) -> tags.any { tag -> words.any(tag::contains) } }.map { it.first }.toSet()
     }
 
-    /** Station count per theme chip, from the full Radio Maroc list in one pass. */
-    fun themeCounts(all: List<RadioStation>): Map<MoroccoCategory, Int> {
-        val counts = mutableMapOf<MoroccoCategory, Int>()
-        for (station in all) {
-            themes(station).forEach { counts[it] = (counts[it] ?: 0) + 1 }
-            if (region(station) != null) counts[MoroccoCategory.REGIONAL] = (counts[MoroccoCategory.REGIONAL] ?: 0) + 1
-        }
-        counts[MoroccoCategory.ALL] = all.size
-        return counts
-    }
 
     /** Arabic and Moroccan music for the Android Auto folder of the same name. */
     fun arabicMusic(): List<RadioStation> = localRadios.filter {

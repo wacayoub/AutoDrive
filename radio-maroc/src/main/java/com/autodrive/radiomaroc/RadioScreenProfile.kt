@@ -35,7 +35,6 @@ internal data class RadioScreenProfile(
     val headerInfoChips get() = carScreen && widthDp >= 700
     val smallTouchGuide get() = touchGuide && heightDp < 300
     val compactGuideTabs get() = carScreen && widthDp < 580
-    val singleColumnGuide get() = touchGuide && widthDp < 640
 
     // Below 400 dp of height the weather and prayer tiles would squeeze the station logo out of the player.
     val showDashboardTiles get() = !touchGuide || heightDp >= 400

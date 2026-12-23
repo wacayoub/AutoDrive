@@ -2,6 +2,7 @@ package com.autodrive.radiomaroc
 
 import androidx.annotation.OptIn
 import androidx.media3.common.ForwardingSimpleBasePlayer
+import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -15,6 +16,9 @@ internal class RadioSessionPlayer(
     private val canChangeStation: () -> Boolean,
     private val changeStation: (Int) -> Unit,
     private val snrt: () -> SnrtWebPlayer.State,
+    private val resumeSnrt: () -> Unit,
+    /** The stream broke and comes back by itself: shown as loading, not as an error to act on. */
+    private val recovering: () -> Boolean,
 ) : ForwardingSimpleBasePlayer(engine) {
     private var presentation: Pair<String, MediaMetadata>? = null
 
@@ -36,15 +40,21 @@ internal class RadioSessionPlayer(
             presentation?.takeIf { it.first == engine.currentMediaItem?.mediaId }?.let {
                 setPlaylist(state.timeline, state.currentTracks, it.second)
             }
+            if (recovering()) setPlaybackState(Player.STATE_BUFFERING).setPlayerError(null)
             // An SNRT national radio plays in its official web player: its state is the one shown.
-            if (SnrtWebPlayer.pageOf(engine.currentMediaItem?.mediaId) != null) {
+            if (isSnrt()) {
                 setIsLoading(false)
                 when (snrt()) {
                     SnrtWebPlayer.State.PLAYING -> setPlaybackState(Player.STATE_READY).setPlayerError(null)
                     SnrtWebPlayer.State.CONNECTING -> setPlaybackState(Player.STATE_BUFFERING).setPlayerError(null)
-                    SnrtWebPlayer.State.PAUSED -> setPlaybackState(Player.STATE_READY).setPlayerError(null)
+                    SnrtWebPlayer.State.PAUSED -> {
+                        setPlaybackState(Player.STATE_READY).setPlayerError(null)
+                        // Paused by the page itself: a call or another app took the sound.
+                        if (engine.playWhenReady) setPlaybackSuppressionReason(
+                            Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS)
+                    }
                     SnrtWebPlayer.State.FAILED -> setPlaybackState(Player.STATE_IDLE).setPlayerError(PlaybackException(
-                        "Lecteur SNRT Live indisponible", null, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS))
+                        "Lecteur SNRT Live indisponible", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT))
                     SnrtWebPlayer.State.IDLE -> setPlaybackState(if (engine.playWhenReady) Player.STATE_BUFFERING
                         else Player.STATE_IDLE).setPlayerError(null)
                 }
@@ -52,15 +62,31 @@ internal class RadioSessionPlayer(
         }.build()
     }
 
-    fun refreshStationCommands() = invalidateState()
+    /** The stations to step through, the SNRT web player or the recovery changed. */
+    fun refresh() = invalidateState()
 
-    /** The SNRT web player changed state. */
-    fun refreshSnrt() = invalidateState()
+    private fun isSnrt() = SnrtWebPlayer.pageOf(engine.currentMediaItem?.mediaId) != null
 
     override fun handlePrepare(): ListenableFuture<*> {
         // The SNRT refuses its stream outside its own player: the engine does not fetch it, the web player plays.
-        if (SnrtWebPlayer.pageOf(engine.currentMediaItem?.mediaId) != null) return Futures.immediateVoidFuture()
+        if (isSnrt()) {
+            if (engine.playWhenReady) resumeSnrt()
+            return Futures.immediateVoidFuture()
+        }
         return super.handlePrepare()
+    }
+
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        val done = super.handleSetPlayWhenReady(playWhenReady)
+        // Play again after the page gave up or was paused by a call: the engine sees no change, the page must.
+        if (playWhenReady && isSnrt()) resumeSnrt()
+        return done
+    }
+
+    override fun handleSetMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
+        // A playing engine would start fetching the SNRT stream before the web player takes over.
+        if (SnrtWebPlayer.pageOf(mediaItems.firstOrNull()?.mediaId) != null) engine.stop()
+        return super.handleSetMediaItems(mediaItems, startIndex, startPositionMs)
     }
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {

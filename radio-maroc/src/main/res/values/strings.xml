@@ -6,11 +6,4 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>
-    <style name="RadioCompactAlert" parent="android:style/Theme.Material.Dialog.Alert">
-        <item name="android:colorAccent">@color/radio_accent</item>
-        <item name="android:listPreferredItemHeightSmall">36dp</item>
-    </style>
-    <style name="RadioCompactMenu" parent="@style/RadioCompactAlert">
-        <item name="android:listPreferredItemHeightSmall">32dp</item>
-    </style>
 </resources>
