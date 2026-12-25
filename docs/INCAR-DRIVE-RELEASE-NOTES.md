@@ -1,8 +1,15 @@
-Incar Drive 1.0.69 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.70 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
-**Changements** (carte et alertes)
+**Changements** (nouvelle carte, plus lisible)
+- La carte de l’accueil est redessinée : fond clair, rues blanches bien nettes, grands axes en jaune, parcs verts, eau bleue. Une vraie version sombre la nuit.
+- Les noms de rues sont plus grands et toujours à l’endroit, même quand la carte tourne avec la voiture. Ils ne passent plus sous les boutons.
+- Les numéros de routes (A, N, D) s’affichent dans des panneaux de couleur.
+- Toujours gratuite, sans compte et sans clé. Les endroits déjà vus restent visibles sans connexion (gardés 30 jours au plus). Si le service de carte ne répond pas, l’ancienne carte prend le relais.
+- Pas de trafic Google sur cette carte : pour les bouchons, ouvre Google Maps ou Waze, ou ajoute une clé TomTom dans les réglages.
+
+Comprend aussi la 1.0.69 (carte et alertes) :
 - GPS perdu en route (tunnel) : la carte affiche « Signal GPS perdu · position imprécise ».
 - L’alerte de prière en haut de l’écran n’est plus coupée.
 - La carte Google est prête pour la voiture : elle s’affichera dès qu’une version contiendra une clé Google.

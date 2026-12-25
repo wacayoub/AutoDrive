@@ -35,11 +35,12 @@ import kotlin.math.ln
 import kotlin.math.tan
 
 /**
- * Incar Drive's own map on the home page, free and without an account: OpenStreetMap's tiles drawn around the car,
+ * Incar Drive's own map on the home page, free and without an account: OpenStreetMap's data drawn around the car,
  * which stays in the middle with an arrow for its heading, the speed cameras found on the road, and, while Google
  * Maps or Waze guides, their next instruction on top. It is not Google Maps: no route line and no traffic; a tap
- * opens the navigation app. Tiles are fetched one by one as the car moves and kept on the head unit, as
- * OpenStreetMap's tile usage policy asks (identified client, cache, no bulk download), with its attribution shown.
+ * opens the navigation app. The shapes come from OpenFreeMap ([MapData]) and are drawn here ([MapPainter]), the names
+ * upright on top; should it not answer, OpenStreetMap's ready-made pictures take over. Both are fetched one by one as
+ * the car moves by an identified client and kept on the head unit, with the attribution shown.
  */
 /** What the home card's map does, whichever draws it: OpenStreetMap's tiles here, or Google's map ([GoogleLayer]). */
 internal interface MapLayer {
@@ -79,7 +80,7 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
             val google = useGoogle(home)
             fun credits(note: String?) {
                 credit.text = if (google) "" else
-                    listOfNotNull("© OpenStreetMap", "© TomTom".takeIf { trafficKey != null }, note).joinToString(" · ")
+                    listOfNotNull("© OpenMapTiles © OpenStreetMap", "© TomTom".takeIf { trafficKey != null }, note).joinToString(" · ")
                 credit.visibility = if (credit.text.isEmpty()) View.GONE else View.VISIBLE
             }
             credits(null)
@@ -339,8 +340,15 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
         private val failed = HashMap<String, Long>()
         private val main = Handler(Looper.getMainLooper())
         private val folder = File(context.cacheDir, "osm")
-        private val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-            // Night: the light map inverted and its hues turned back, so roads stay light on a dark ground.
+        private val data = MapData.of(File(context.cacheDir, "ofm"))
+        // One painter per drawing thread, and one for the names.
+        private val painters = ThreadLocal<MapPainter>()
+        private val names = MapPainter(night, density)
+        private var labels: List<MapPainter.Shown> = emptyList()
+        private var labelsAt = 0L
+        private val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private val rasterPaint = Paint().apply {
+            // OpenStreetMap's pictures at night: the light map inverted and its hues turned back, so roads stay light on a dark ground.
             if (night) colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
                 .574f, -1.43f, -.144f, 0f, 255f,
                 -.426f, -.43f, -.144f, 0f, 255f,
@@ -348,7 +356,7 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
                 0f, 0f, 0f, 1f, 0f,
             )).apply { postConcat(ColorMatrix().apply { setScale(.78f, .8f, .9f, 1f) }) })
         }
-        private val emptyPaint = Paint().apply { color = if (night) 0xFF121A26.toInt() else 0xFFE6E9ED.toInt() }
+        private val emptyPaint = Paint().apply { color = names.ground }
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val arrow = Path()
         private val rect = RectF()
@@ -404,6 +412,7 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
             pool.execute {
                 val limit = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
                 folder.walkTopDown().filter { it.isFile && it.lastModified() < limit }.forEach { it.delete() }
+                data.tidy()
             }
         }
 
@@ -540,12 +549,13 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
             canvas.restore()
             // A point of the map on the screen, turned like the map.
             val angle = Math.toRadians(-turned.toDouble())
-            fun screen(lat: Double, lon: Double): Pair<Float, Float> {
-                val dx = (worldX(lon, zoom) - centerX) * tileSize
-                val dy = (worldY(lat, zoom) - centerY) * tileSize
+            fun place(worldX: Double, worldY: Double): Pair<Float, Float> {
+                val dx = (worldX - centerX) * tileSize
+                val dy = (worldY - centerY) * tileSize
                 return (carX + dx * cos(angle) - dy * kotlin.math.sin(angle)).toFloat() to
                     (carY + dx * kotlin.math.sin(angle) + dy * cos(angle)).toFloat()
             }
+            fun screen(lat: Double, lon: Double) = place(worldX(lon, zoom), worldY(lat, zoom))
             // The route, a white edge under its traffic colours.
             if (route.isNotEmpty()) {
                 for (edge in listOf(true, false)) for (piece in route) {
@@ -584,6 +594,7 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
                 canvas.drawRect(x - 3 * density, y - 2 * density, x + 2 * density, y + 2 * density, paint)
                 canvas.drawCircle(x + 3 * density, y, 1.6f * density, paint)
             }
+            writeNames(canvas, zoom, tileSize, carX, carY, centerX, centerY, reach) { place(it.x * count, it.y * count) }
             // The car, where it really is (off centre during a look around): a halo, a white disc, an arrow that
             // points up when the map turns with it, to its heading otherwise.
             val (x, y) = screen(shownLat, shownLon)
@@ -605,6 +616,53 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
             if (!settled && isShown) postInvalidateOnAnimation()
         }
 
+        /** What lies over the map: the search bar, the keys, the pills. A wrapper as large as the map counts by its children. */
+        private fun covered(): List<RectF> {
+            val out = ArrayList<RectF>()
+            val here = IntArray(2).also(::getLocationInWindow)
+            val spot = IntArray(2)
+            fun add(view: View) {
+                if (view.visibility != VISIBLE || view.width == 0) return
+                if (view is android.view.ViewGroup && view.background == null) {
+                    for (i in 0 until view.childCount) add(view.getChildAt(i))
+                    return
+                }
+                view.getLocationInWindow(spot)
+                val left = (spot[0] - here[0]).toFloat()
+                val top = (spot[1] - here[1]).toFloat()
+                if (view.width * view.height < width * height * .6f) out += RectF(left, top, left + view.width, top + view.height)
+            }
+            var child: View = this
+            repeat(2) {
+                val parent = child.parent as? android.view.ViewGroup ?: return out
+                for (i in parent.indexOfChild(child) + 1 until parent.childCount) add(parent.getChildAt(i))
+                child = parent
+            }
+            return out
+        }
+
+        /** The names, chosen twice a second so that they stay put, and drawn where the map has them now. */
+        private fun writeNames(canvas: Canvas, zoom: Int, tileSize: Float, carX: Float, carY: Float,
+            centerX: Double, centerY: Double, reach: Double, at: (MapLabel) -> Pair<Float, Float>) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - labelsAt >= NAMES_MS) {
+                labelsAt = now
+                val z = minOf(zoom, MapData.DEEPEST)
+                val per = 1 shl (zoom - z)
+                val near = sequence {
+                    for (y in floor((centerY - reach) / per).toInt()..floor((centerY + reach) / per).toInt())
+                        for (x in floor((centerX - reach) / per).toInt()..floor((centerX + reach) / per).toInt())
+                            data.labels(z, x, y)?.let { yieldAll(it) }
+                }
+                labels = names.choose(near, labels.mapTo(HashSet()) { it.label }, shownZoom, (1 shl zoom) * tileSize.toDouble(),
+                    turned, width, height, carX, carY, covered(), at)
+            }
+            for (shown in labels) {
+                val (x, y) = at(shown.label)
+                names.write(canvas, shown, turned, x, y)
+            }
+        }
+
         private fun tile(z: Int, x: Int, y: Int): Bitmap? {
             val key = "$z/$x/$y"
             memory.get(key)?.let { return it }
@@ -618,6 +676,7 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
                     if (bitmap != null) {
                         memory.put(key, bitmap)
                         failed -= key
+                        labelsAt = 0L
                         invalidate()
                     } else failed[key] = System.currentTimeMillis()
                 }
@@ -625,8 +684,21 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
             return null
         }
 
-        /** From the head unit's cache, else from OpenStreetMap's tile server (then kept). */
+        /** Drawn here from the map's shapes, a little finer than shown; else OpenStreetMap's picture. */
         private fun load(z: Int, x: Int, y: Int): Bitmap? {
+            runCatching { data.shapes(z, x, y) }.getOrNull()?.let { piece ->
+                val painter = painters.get() ?: MapPainter(night, density).also { painters.set(it) }
+                return painter.paint(piece.tile, piece.z, z, x, y, tileSize * 5 / 4)
+            }
+            val picture = loadPicture(z, x, y) ?: return null
+            if (!night) return picture
+            return Bitmap.createBitmap(picture.width, picture.height, Bitmap.Config.RGB_565).also {
+                Canvas(it).drawBitmap(picture, 0f, 0f, rasterPaint)
+            }
+        }
+
+        /** From the head unit's cache, else from OpenStreetMap's tile server (then kept). */
+        private fun loadPicture(z: Int, x: Int, y: Int): Bitmap? {
             val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
             val file = File(folder, "$z/$x/$y.png")
             if (file.isFile && file.length() > 0) BitmapFactory.decodeFile(file.path, options)?.let { return it }
@@ -658,6 +730,7 @@ internal class OwnMap(private val home: HomeActivity, private val open: () -> Un
 
         private companion object {
             const val RETRY_MS = 30_000L
+            const val NAMES_MS = 500L
             const val MAX_TILE_BYTES = 512 * 1024
             const val TRAFFIC_FRESH_MS = 180_000L
         }

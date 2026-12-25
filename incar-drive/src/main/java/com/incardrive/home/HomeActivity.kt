@@ -4377,10 +4377,10 @@ class HomeActivity : Activity() {
         section("Carte")
         val googleMap = OwnMap.useGoogle(this@HomeActivity)
         setting("Carte de l’accueil", when {
-            !BuildConfig.HAS_MAPS_KEY -> "Google Maps : pas de clé dans cette version, OpenStreetMap affichée"
+            !BuildConfig.HAS_MAPS_KEY -> "Carte Incar Drive, gratuite et sans compte (OpenFreeMap, OpenStreetMap)"
             !OwnMap.googlePossible(this@HomeActivity) -> "Google Maps : services Google absents, OpenStreetMap affichée"
             googleMap -> "Google Maps, avec le trafic de Google"
-            else -> "OpenStreetMap (gratuite, trafic TomTom si clé)"
+            else -> "Carte Incar Drive (gratuite, trafic TomTom si clé)"
         }, if (googleMap) "Google" else "OSM") {
             if (!OwnMap.googlePossible(this@HomeActivity)) {
                 Toast.makeText(this@HomeActivity, "La carte Google n’est pas disponible sur cette version.", Toast.LENGTH_LONG).show()
