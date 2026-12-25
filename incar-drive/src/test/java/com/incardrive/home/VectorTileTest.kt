@@ -39,7 +39,10 @@ class VectorTileTest {
     }
 
     @Test fun namesAStreetInLatinLettersAlongItsDirection() {
-        val label = VectorTile.parse(street).labels(14, 8000, 6000).single()
+        // 1000 units long: the name may be written at three places, the second in the middle.
+        val labels = VectorTile.parse(street).labels(14, 8000, 6000)
+        assertEquals(3, labels.size)
+        val label = labels[1]
         assertEquals("Rue Barathon", label.text)
         assertEquals(MapLabel.STREET, label.kind)
         assertEquals(0f, label.angle, .01f)
