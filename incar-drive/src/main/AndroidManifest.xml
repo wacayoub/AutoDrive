@@ -99,6 +99,8 @@
             </intent-filter>
         </service>
         <!-- Speed cameras and the speed limit while another app is in front of the home screen. -->
+        <!-- Google Maps' own widget in the map's place, in a process that can stop without the home screen. -->
+        <service android:name=".MapWidgetService" android:exported="false" android:process=":mapwidget" />
         <service android:name=".DriveWatch" android:exported="false" android:foregroundServiceType="location" />
     </application>
 </manifest>

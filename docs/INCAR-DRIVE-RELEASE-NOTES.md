@@ -1,8 +1,15 @@
-Incar Drive 1.0.70 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.71 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
-**Changements** (nouvelle carte, plus lisible)
+**Changements** (essai du widget Google Maps)
+- Réglages › Navigation › « Widget Google Maps » : le widget de trafic de l’appli Google Maps prend la place de la carte, sans clé, sans compte de facturation et sans carte bancaire. Coupé au départ ; un toucher sur le même réglage remet la carte Incar Drive.
+- Android demande une fois l’autorisation : coche « Toujours autoriser », puis « Créer ».
+- Si le widget reste vide : Réglages › Navigation › « Position pour Google Maps » › Autorisations › Position › Toujours autoriser.
+- Limites : c’est Google qui dessine ce widget et décide quand le renouveler. Il ne suit pas la voiture en continu et ne montre pas l’itinéraire ; un toucher peut ouvrir Google Maps en plein écran.
+- Il tourne à part : s’il s’arrête, la vitesse, les alertes et la radio continuent, et la carte Incar Drive revient au deuxième arrêt.
+
+Comprend aussi la 1.0.70 (nouvelle carte, plus lisible) :
 - La carte de l’accueil est redessinée : fond clair, rues blanches bien nettes, grands axes en jaune, parcs verts, eau bleue. Une vraie version sombre la nuit.
 - Les noms de rues sont plus grands et toujours à l’endroit, même quand la carte tourne avec la voiture. Ils ne passent plus sous les boutons.
 - Les numéros de routes (A, N, D) s’affichent dans des panneaux de couleur.

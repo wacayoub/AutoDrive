@@ -13,5 +13,9 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+        <receiver android:name=".TestTrafficWidget" android:exported="true" android:label="Trafic test">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/test_traffic_widget" />
+        </receiver>
     </application>
 </manifest>

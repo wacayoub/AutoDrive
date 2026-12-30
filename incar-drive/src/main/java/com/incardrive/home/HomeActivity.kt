@@ -218,6 +218,7 @@ class HomeActivity : Activity() {
     /** Whether the head unit shares its connection, for the quick settings. */
     internal val sharingConnection get() = ::status.isInitialized && status.sharingNow
     private lateinit var ownMap: OwnMap
+    private lateinit var mapWidget: MapWidgetCard
     private lateinit var mediaResume: MediaResume
     private lateinit var widgets: WidgetBoard
     private lateinit var phone: PhoneLink
@@ -253,6 +254,7 @@ class HomeActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         CrashGuard.install(this, runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty())
+        mapWidget = MapWidgetCard(this)
         safeStart()
         Fonts.init(this)
         links = AppLinks(this)
@@ -404,7 +406,7 @@ class HomeActivity : Activity() {
             if (resultCode == RESULT_OK && !said.isNullOrEmpty()) { if (navigation.goTo(said)) rememberDestination(said) else navMissing() }
             return
         }
-        if (!widgets.onResult(requestCode, resultCode)) {
+        if (!mapWidget.onResult(requestCode, resultCode) && !widgets.onResult(requestCode, resultCode)) {
             super.onActivityResult(requestCode, resultCode, data)
         }
     }
@@ -490,6 +492,7 @@ class HomeActivity : Activity() {
         }
         updatesUi.follow(tasks)
         widgets.start()
+        mapWidget.listen(true)
         phone.start()
         tick.run()
         renderMedia()
@@ -509,6 +512,7 @@ class HomeActivity : Activity() {
         media.stop()
         gps.stop()
         widgets.stop()
+        mapWidget.listen(false)
         phone.stop()
         saveTrip()
         super.onStop()
@@ -719,7 +723,7 @@ class HomeActivity : Activity() {
                 addPage(row().apply {
                     gravity = Gravity.FILL
                     // The map takes the favourites' place when chosen; they move to page 2.
-                    fun map() = if (mapOnHome()) ownMap.view(if (studio) 68 else 8) else favoritesCard()
+                    fun map() = if (mapOnHome() && mapWidget.active()) mapWidget.view() else if (mapOnHome()) ownMap.view(if (studio) 68 else 8) else favoritesCard()
                     if (cabin) {
                         // Cabine: three flat cards side by side, nearly touching: the car, the map, the player.
                         addView(speedCard(), LinearLayout.LayoutParams(0, -1, 1f))
@@ -4376,7 +4380,22 @@ class HomeActivity : Activity() {
         }
         section("Carte")
         val googleMap = OwnMap.useGoogle(this@HomeActivity)
-        setting("Carte de l’accueil", when {
+        val widgetOn = mapWidget.active()
+        setting("Widget Google Maps", if (widgetOn) "À la place de la carte : trafic autour de toi, par Google. Toucher pour remettre la carte Incar Drive"
+            else "Essai : le trafic de Google à la place de la carte, sans compte. Il ne suit pas la voiture en continu",
+            if (widgetOn) "ON" else "OFF") {
+            if (widgetOn) mapWidget.leave() else {
+                prefs.edit().putBoolean(MAP_ON_HOME, true).apply()
+                mapWidget.choose()
+            }
+        }
+        if (widgetOn && packageManager.checkPermission(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+                "com.google.android.apps.maps") != PackageManager.PERMISSION_GRANTED) {
+            setting("Position pour Google Maps", "Si le widget reste vide : Autorisations › Position › Toujours autoriser", "Régler ›") {
+                startSafely(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:com.google.android.apps.maps")))
+            }
+        }
+        if (!widgetOn) setting("Carte de l’accueil", when {
             !BuildConfig.HAS_MAPS_KEY -> "Carte Incar Drive, gratuite et sans compte (OpenFreeMap, OpenStreetMap)"
             !OwnMap.googlePossible(this@HomeActivity) -> "Google Maps : services Google absents, OpenStreetMap affichée"
             googleMap -> "Google Maps, avec le trafic de Google"
@@ -4497,6 +4516,7 @@ class HomeActivity : Activity() {
      */
     private fun safeStart() {
         if (!CrashGuard.crashedEarly(this)) return
+        mapWidget.standDown()
         handler.postDelayed({
             Toast.makeText(this, "Incar Drive s’était arrêté. L’erreur est dans Réglages › Système.", Toast.LENGTH_LONG).show()
         }, 1_500)
