@@ -31,6 +31,18 @@ class MapWidgetService : Service() {
     private var root: FrameLayout? = null
     private var widgetId = -1
     private var client: Messenger? = null
+    private val renewals = Handler(Looper.getMainLooper())
+    private var width = 0
+    private var height = 0
+
+    /** Telling the widget its size is the public way to have Google Maps look at it again; it may still decide not to. */
+    private val renew = object : Runnable {
+        override fun run() {
+            if (shown == null) return
+            tellSize(width, height)
+            renewals.postDelayed(this, RENEW_MS)
+        }
+    }
 
     private val messenger = Messenger(Handler(Looper.getMainLooper()) { message ->
         when (message.what) {
@@ -39,8 +51,8 @@ class MapWidgetService : Service() {
                 show(message.data)
             }
             RESIZE -> {
-                val width = message.arg1
-                val height = message.arg2
+                width = message.arg1
+                height = message.arg2
                 shown?.relayout(width, height)
                 tellSize(width, height)
             }
@@ -52,7 +64,12 @@ class MapWidgetService : Service() {
                     it.recycle()
                 }
             }
-            LISTEN -> runCatching { if (message.arg1 == 1) host.startListening() else host.stopListening() }
+            LISTEN -> {
+                runCatching { if (message.arg1 == 1) host.startListening() else host.stopListening() }
+                renewals.removeCallbacks(renew)
+                // At once when the home screen comes back: the permission may have just been given.
+                if (message.arg1 == 1) renew.run()
+            }
         }
         true
     })
@@ -75,6 +92,7 @@ class MapWidgetService : Service() {
     }
 
     private fun close() {
+        renewals.removeCallbacks(renew)
         runCatching { host.stopListening() }
         shown?.release()
         shown = null
@@ -104,7 +122,10 @@ class MapWidgetService : Service() {
         root = frame
         shown = surface
         host.startListening()
-        tellSize(width, height)
+        this.width = width
+        this.height = height
+        renewals.removeCallbacks(renew)
+        renew.run()
         answer(surface.surfacePackage)
     }
 
@@ -137,6 +158,7 @@ class MapWidgetService : Service() {
     internal companion object {
         /** Its own number: the widgets of the second page belong to the home screen's process. */
         const val HOST_ID = 2027
+        private const val RENEW_MS = 120_000L
         const val SHOW = 1
         const val RESIZE = 2
         const val LISTEN = 3

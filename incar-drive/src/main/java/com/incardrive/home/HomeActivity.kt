@@ -4389,10 +4389,14 @@ class HomeActivity : Activity() {
                 mapWidget.choose()
             }
         }
-        if (widgetOn && packageManager.checkPermission(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION,
-                "com.google.android.apps.maps") != PackageManager.PERMISSION_GRANTED) {
-            setting("Position pour Google Maps", "Si le widget reste vide : Autorisations › Position › Toujours autoriser", "Régler ›") {
-                startSafely(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:com.google.android.apps.maps")))
+        if (widgetOn) {
+            val missing = mapWidget.missing()
+            if (missing != null) setting("Position pour Google Maps", "$missing Autorisations › Position" + if (mapWidget.offersAlways()) " › Toujours autoriser" else "", "Régler ›") {
+                mapWidget.openPermission()
+            } else setting("Widget bloqué sur un message ?",
+                if (mapWidget.offersAlways()) "Google Maps a bien la position « Toujours ». Toucher pour refaire le widget à neuf"
+                else "Ouvre Google Maps puis reviens : il n’a la position qu’ouvert ou pendant un guidage. Sinon, refais le widget", "Refaire") {
+                mapWidget.choose()
             }
         }
         if (!widgetOn) setting("Carte de l’accueil", when {

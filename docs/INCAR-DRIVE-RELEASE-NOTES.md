@@ -1,11 +1,17 @@
-Incar Drive 1.0.71 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
+Incar Drive 1.0.72 — écran d’accueil pour l’Incarlink (Android 11 à 13, conçu pour 800 × 480).
 
 **Mettre à jour** : Réglages › Système › Mises à jour, ou la proposition automatique.
 
-**Changements** (essai du widget Google Maps)
+**Changements** (widget Google Maps bloqué sur « Maps needs your location »)
+- Incar Drive redemande le widget dès le retour à l’accueil, puis toutes les deux minutes : il ne reste plus sur un ancien message.
+- Certaines versions de Google Maps ne proposent pas « Toujours autoriser ». Dans ce cas, Maps n’a la position que s’il vient d’être ouvert ou s’il est en train de guider : ouvre Google Maps, puis reviens à l’accueil.
+- Si une autorisation manque vraiment, un message rouge sur la carte le dit et ouvre le bon écran.
+- Réglages › Navigation : « Widget bloqué sur un message ? » refait le widget.
+- Coins bleu foncé autour du widget corrigés.
+
+Comprend aussi la 1.0.71 (essai du widget Google Maps) :
 - Réglages › Navigation › « Widget Google Maps » : le widget de trafic de l’appli Google Maps prend la place de la carte, sans clé, sans compte de facturation et sans carte bancaire. Coupé au départ ; un toucher sur le même réglage remet la carte Incar Drive.
 - Android demande une fois l’autorisation : coche « Toujours autoriser », puis « Créer ».
-- Si le widget reste vide : Réglages › Navigation › « Position pour Google Maps » › Autorisations › Position › Toujours autoriser.
 - Limites : c’est Google qui dessine ce widget et décide quand le renouveler. Il ne suit pas la voiture en continu et ne montre pas l’itinéraire ; un toucher peut ouvrir Google Maps en plein écran.
 - Il tourne à part : s’il s’arrête, la vitesse, les alertes et la radio continuent, et la carte Incar Drive revient au deuxième arrêt.
 

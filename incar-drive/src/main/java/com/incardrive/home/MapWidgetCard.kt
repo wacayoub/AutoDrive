@@ -1,5 +1,6 @@
 package com.incardrive.home
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
@@ -11,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.graphics.Outline
 import android.os.Bundle
 import android.os.Handler
@@ -19,6 +21,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
@@ -88,11 +91,59 @@ internal class MapWidgetCard(private val home: HomeActivity) {
             surface.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
                 if (r - l != or - ol || b - t != ob - ot) link?.resized()
             }
+            // Google's own words do not say which permission is missing: this does, and opens the right screen.
+            warning = label("", 12, 0xFFFFFFFF.toInt(), 700).apply {
+                gravity = Gravity.CENTER
+                maxLines = 3
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = pressable(android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(0xF0B3261E.toInt())
+                }, 12)
+                setOnClickListener { openPermission() }
+            }
+            addView(warning, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(10), 0, dp(10), dp(10)) })
+            showWarning()
         }
     }
 
     /** The home screen is in front: Google Maps renews the picture only then. */
-    fun listen(on: Boolean) { link?.listen(on) }
+    fun listen(on: Boolean) {
+        link?.listen(on)
+        if (on) showWarning()
+    }
+
+    private var warning: android.widget.TextView? = null
+
+    private fun showWarning() {
+        val bar = warning ?: return
+        val missing = missing()
+        bar.text = missing?.let { "$it Touche ici pour régler" }.orEmpty()
+        bar.visibility = if (missing == null) View.GONE else View.VISIBLE
+    }
+
+    /** Some versions of Google Maps do not offer « all the time » at all: nobody should be sent looking for it. */
+    fun offersAlways() = runCatching {
+        @Suppress("DEPRECATION")
+        home.packageManager.getPackageInfo(source(), PackageManager.GET_PERMISSIONS).requestedPermissions
+            ?.contains(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == true
+    }.getOrDefault(false)
+
+    /** What the driver can still give Google Maps for its widget, or null. */
+    fun missing(): String? {
+        fun has(permission: String) = home.packageManager.checkPermission(permission, source()) == PackageManager.PERMISSION_GRANTED
+        return when {
+            !home.getSystemService(android.location.LocationManager::class.java).isLocationEnabled -> "La position du boîtier est coupée."
+            !has(Manifest.permission.ACCESS_FINE_LOCATION) && !has(Manifest.permission.ACCESS_COARSE_LOCATION) -> "Google Maps n’a pas la position."
+            offersAlways() && !has(Manifest.permission.ACCESS_BACKGROUND_LOCATION) -> "Google Maps a la position seulement quand il est ouvert."
+            !has(Manifest.permission.ACCESS_FINE_LOCATION) -> "Google Maps n’a pas la position exacte."
+            else -> null
+        }
+    }
+
+    fun openPermission() = home.startSafely(
+        if (!home.getSystemService(android.location.LocationManager::class.java).isLocationEnabled) Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+        else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${source()}")))
 
     /** The connection between the card and the widget's process. */
     private inner class Link(private val surface: SurfaceView) : ServiceConnection {
@@ -152,7 +203,7 @@ internal class MapWidgetCard(private val home: HomeActivity) {
                     putInt(MapWidgetService.WIDGET, id() ?: -1)
                     putInt(MapWidgetService.WIDTH, surface.width)
                     putInt(MapWidgetService.HEIGHT, surface.height)
-                    putInt(MapWidgetService.COLOR, home.getColor(R.color.home_chip) or 0xFF000000.toInt())
+                    putInt(MapWidgetService.COLOR, if (home.night) 0xFF1A2331.toInt() else 0xFFF1F3F5.toInt())
                 }
             }
             asked = true

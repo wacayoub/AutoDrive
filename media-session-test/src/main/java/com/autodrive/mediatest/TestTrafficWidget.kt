@@ -1,5 +1,6 @@
 package com.autodrive.mediatest
 
+import android.app.AppOpsManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -9,6 +10,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Bundle
+import android.os.Process
+import android.util.Log
 import android.widget.RemoteViews
 
 /** Stands for Google Maps' « Nearby traffic » on emulators without Google Maps: a picture, its size, a tap that opens an app. */
@@ -21,6 +24,10 @@ class TestTrafficWidget : AppWidgetProvider() {
         val options = manager.getAppWidgetOptions(id)
         val w = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).coerceIn(100, 800)
         val h = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT).coerceIn(100, 480)
+        // As for Google Maps: may this widget, seen on the home screen, use the position right now?
+        val position = if (context.getSystemService(AppOpsManager::class.java).unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_FINE_LOCATION, Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED) "oui" else "non"
+        Log.i("TrafficTest", "position: $position")
         val picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         Canvas(picture).apply {
             drawColor(0xFFE8F0E4.toInt())
@@ -32,7 +39,7 @@ class TestTrafficWidget : AppWidgetProvider() {
         }
         manager.updateAppWidget(id, RemoteViews(context.packageName, R.layout.test_traffic_widget).apply {
             setImageViewBitmap(R.id.picture, picture)
-            setTextViewText(R.id.size, "Trafic test $w × $h")
+            setTextViewText(R.id.size, "Trafic test $w × $h\nPosition : $position")
             setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(context, 0,
                 Intent(context, MediaTestActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
         })
